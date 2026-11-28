@@ -1111,6 +1111,22 @@ class LLMSettings:
     api_key: Optional[str] = field(default=None, repr=False)  # never logged
 
 
+SENTENCE_END_CHARACTERS = (".", "?", "!", "…")
+SENTENCE_ABBREVIATIONS = frozenset(
+    {"sr.", "sra.", "dr.", "dra.", "prof.", "profª.", "p.ex.", "eng.", "mr.", "mrs.", "ms."}
+)
+SENTENCE_MAX_PAUSE_SECONDS = 2.0
+SENTENCE_MAX_WORDS = 60
+SENTENCE_MAX_SECONDS = 20.0
+SENTENCE_WORD_SEPARATOR = " "
+PROMPT_TIMECODE_FORMAT = "{minutes:02d}:{seconds:02d}"
+PROMPT_TIMECODE_FORMAT_HOURS = "{hours}:{minutes:02d}:{seconds:02d}"
+PROMPT_SENTENCE_LINE = "[{index}] ({start}, {duration}s) {speaker}: {text}"
+PROMPT_SENTENCE_LINE_NO_SPEAKER = "[{index}] ({start}, {duration}s) {text}"
+PROMPT_SENTENCE_MIN_DURATION_SECONDS = 1
+PROMPT_SENTENCE_SEPARATOR = "\n"
+
+
 def _csv(name: str, default: str) -> Tuple[str, ...]:
     raw = os.environ.get(name, default)
     return tuple(item.strip().lower() for item in raw.split(LIST_SEPARATOR) if item.strip())
