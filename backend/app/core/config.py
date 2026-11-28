@@ -1125,6 +1125,16 @@ ERROR_INGESTION_DURING_CLIP_PROPOSAL = (
 )
 AUDIT_DETAIL_TRANSCRIPT_ID = "transcript_id"
 AUDIT_DETAIL_OPTIONS = "options"
+AUDIT_DETAIL_TOPIC_COUNT = "topic_count"
+AUDIT_DETAIL_LLM_PROVIDER = "llm_provider"
+AUDIT_DETAIL_LLM_MODEL = "llm_model"
+AUDIT_DETAIL_PROMPT_VERSION = "prompt_version"
+AUDIT_DETAIL_PROMPT_VERSIONS = "prompt_versions"
+AUDIT_DETAIL_AI_GENERATED = "ai_generated"
+AUDIT_CLIP_PROPOSED_FIELDS = {"title", "rationale", "intervals", "warnings", "score"}
+AUDIT_CLIP_PROPOSAL_COMPLETED_FIELDS = {"clip_count", "discarded_count"}
+REPLACEABLE_CLIP_STATUSES = (ClipStatusEnum.PROPOSED, ClipStatusEnum.REJECTED)
+LOG_CLIP_PROPOSALS_DROPPED = "Clip proposals of job %s dropped: transcript %s no longer exists"
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:

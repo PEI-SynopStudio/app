@@ -52,6 +52,7 @@ from app.services.audit.audit import record_audit
 from app.services.projects.projects import require_ingestion_allowed
 from app.services.storage.object_storage import ObjectStorage
 from app.services.workflow.dispatcher import JobDispatcher
+from app.services.workflow.clip_proposal_results import record_clip_proposal_outcome
 from app.services.workflow.ingestion_results import record_ingestion_outcome
 from app.services.workflow.transcription_results import record_transcription_outcome
 from app.services.workflow.state_machine import ApplyResult, JobSnapshot, apply_event, change_status
@@ -277,6 +278,7 @@ def apply_job_event(
         _store(job, result.job)
         record_ingestion_outcome(db, job)
         record_transcription_outcome(db, job, open_object_storage)
+        record_clip_proposal_outcome(db, job, open_object_storage)
     elif result.outcome == ApplyOutcome.REJECTED:
         logger.warning(LOG_JOB_EVENT_REJECTED, event.job_id, result.reason)
     db.commit()
@@ -342,6 +344,7 @@ def _change_status(
     _store(job, change_status(_snapshot(job), target, utc_now(), error_code, error_message))
     record_ingestion_outcome(db, job)
     record_transcription_outcome(db, job)
+    record_clip_proposal_outcome(db, job)
     db.commit()
     return job
 
