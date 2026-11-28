@@ -5,6 +5,7 @@ from app.database.models.job import Job
 from app.database.models.media_asset import MediaAsset
 from app.database.models.project import Project
 from app.database.models.project_document import ProjectDocument
+from app.database.models.topic import Topic
 from app.database.models.transcript import Transcript, TranscriptSegment, TranscriptWord
 from app.database.models.upload_session import UploadSession
 from app.database.models.user import AuthSession, User
@@ -18,6 +19,7 @@ __all__ = [
     "MediaAsset",
     "Project",
     "ProjectDocument",
+    "Topic",
     "Transcript",
     "TranscriptSegment",
     "TranscriptWord",

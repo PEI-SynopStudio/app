@@ -12,6 +12,7 @@ from app.core.config import (
     FIRST_JOB_ATTEMPT,
     FK_MEDIA_ASSET_ID,
     FK_PROJECT_ID,
+    JOB_ACTIVE_CLIP_PROPOSAL_INDEX,
     JOB_ACTIVE_INGESTION_INDEX,
     JOB_ACTIVE_STATUSES,
     JOB_ACTIVE_TRANSCRIPTION_INDEX,
@@ -69,4 +70,10 @@ Index(
     Job.project_id,
     unique=True,
     postgresql_where=and_(Job.job_type == JobTypeEnum.TRANSCRIPTION, Job.status.in_(JOB_ACTIVE_STATUSES)),
+)
+Index(
+    JOB_ACTIVE_CLIP_PROPOSAL_INDEX,
+    Job.project_id,
+    unique=True,
+    postgresql_where=and_(Job.job_type == JobTypeEnum.CLIP_PROPOSAL, Job.status.in_(JOB_ACTIVE_STATUSES)),
 )

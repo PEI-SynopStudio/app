@@ -129,18 +129,8 @@ PROJECT_NULLABLE_FIELDS = ("description", "caption_style")
 ERROR_FIELD_NOT_NULLABLE = "{field} cannot be null."
 
 # --- Clips (FR10, FR11, FR12; US18, US21) ---
-CLIP_TITLE_MIN_LENGTH = 1
-CLIP_TITLE_MAX_LENGTH = 300
-CLIP_MIN_SCENES = 1
-CLIP_MAX_SCENES = 50
-CLIP_SCENE_MIN_START = 0.0
-CLIP_DURATION_DECIMALS = 3
-FIRST_CLIP_POSITION = 1
-# subtitle_language: null = the language spoken in the video.
-CLIP_NULLABLE_FIELDS = ("subtitle_language",)
 ERROR_INVALID_CLIP_ID = "Invalid clip ID: {clip_id!r}"
 ERROR_CLIP_NOT_FOUND = "Clip not found: {clip_id}"
-ERROR_SCENE_ORDER = "Invalid scene: it must end after it starts (start {start} s, end {end} s)."
 
 # --- Supporting documents (FR03, US08) ---
 DOCUMENT_KEY_FORMAT = "documents/{document_id}.{extension}"
@@ -912,8 +902,6 @@ AUDIT_DETAIL_ERROR_CODE = "error_code"
 AUDIT_DETAIL_CLIP_ID = "clip_id"
 AUDIT_DETAIL_DOCUMENT_ID = "document_id"
 AUDIT_DETAIL_CHANGES = "changes"
-# Clip fields copied to the audit log when a clip is deleted, so its history shows what was removed (US30).
-AUDIT_CLIP_FIELDS = ("title", "scenes")
 AUDIT_TRANSCRIPTION_FIELDS = {"language", "model_name", "model_revision", "alignment_model_name", "alignment_model_revision", "word_count"}
 ERROR_TRANSCRIPT_COUNT_MISMATCH = (
     "The stored transcript holds {segments} segment(s) and {words} word(s), "
@@ -1125,6 +1113,11 @@ PROMPT_SENTENCE_LINE = "[{index}] ({start}, {duration}s) {speaker}: {text}"
 PROMPT_SENTENCE_LINE_NO_SPEAKER = "[{index}] ({start}, {duration}s) {text}"
 PROMPT_SENTENCE_MIN_DURATION_SECONDS = 1
 PROMPT_SENTENCE_SEPARATOR = "\n"
+TABLE_TOPICS = "topics"
+FK_TOPIC_ID = f"{TABLE_TOPICS}.id"
+CLIPS_STATUS_INDEX = "ix_clips_project_id_status"
+LLM_PROVIDER_MAX_LENGTH = 64
+PROMPT_VERSION_MAX_LENGTH = 64
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:

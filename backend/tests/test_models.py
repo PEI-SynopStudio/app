@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import (
     AuditAction,
+    ClipStatusEnum,
     JobStatusEnum,
     JobTypeEnum,
     LicenseType,
@@ -18,9 +19,11 @@ from app.database.base import utc_now
 from app.database.models import (
     AudioTrack,
     AuditLog,
+    Clip,
     Job,
     MediaAsset,
     Project,
+    Topic,
     Transcript,
     TranscriptSegment,
     TranscriptWord,
@@ -336,3 +339,93 @@ def test_two_words_of_a_transcript_cannot_share_a_position(db):
 
     with pytest.raises(IntegrityError):
         db.commit()
+
+
+def saved_transcript(db, project):
+    transcript = make_transcript(project, saved_asset(db, project))
+    db.add(transcript)
+    db.commit()
+    return transcript
+
+
+def make_topic(project, transcript, position=0):
+    return Topic(
+        project_id=project.id, transcript_id=transcript.id, position=position, first_sentence=0, last_sentence=9,
+        first_word=0, last_word=99, start_seconds=0.0, end_seconds=60.0, title="Inflação",
+        summary="Causas da descida da inflação.", llm_provider="fake", llm_model="fake-model",
+        prompt_version="3f9a1c2b7e4d",
+    )
+
+
+def make_clip(project, transcript, topic=None):
+    return Clip(
+        project_id=project.id, transcript_id=transcript.id, topic_id=topic.id if topic else None, position=0,
+        title="Porque desceu a inflação", rationale="Argumento completo.",
+        intervals=[{"first_sentence": 3, "last_sentence": 5, "first_word": 30, "last_word": 59, "start": 12.0, "end": 40.0}],
+        duration_seconds=28.0, warnings=[], options={"min_duration_seconds": 15, "max_duration_seconds": 60},
+        llm_provider="fake", llm_model="fake-model", prompt_versions={"clip_candidates": "a01b9e44c2f0"},
+    )
+
+
+def test_a_project_has_only_one_active_clip_proposal(db):
+    project = saved_project(db)
+    db.add(make_job(project, job_type=JobTypeEnum.CLIP_PROPOSAL))
+    db.commit()
+
+    db.add(make_job(project, job_type=JobTypeEnum.CLIP_PROPOSAL, status=JobStatusEnum.QUEUED))
+    with pytest.raises(IntegrityError):
+        db.commit()
+
+
+def test_a_new_clip_is_proposed_and_labelled_as_ai_generated(db):
+    project = saved_project(db)
+    clip = make_clip(project, saved_transcript(db, project))
+    db.add(clip)
+    db.commit()
+    db.expire_all()
+
+    stored = db.get(Clip, clip.id)
+    assert (stored.status, stored.ai_generated, stored.reviewed_at) == (ClipStatusEnum.PROPOSED, True, None)
+    assert db.scalar(text("SELECT score_breakdown IS NULL FROM clips")) is True
+
+
+def test_two_topics_of_a_transcript_cannot_share_a_position(db):
+    project = saved_project(db)
+    transcript = saved_transcript(db, project)
+    db.add_all([make_topic(project, transcript), make_topic(project, transcript)])
+
+    with pytest.raises(IntegrityError):
+        db.commit()
+
+
+def test_deleting_a_topic_keeps_its_clips(db):
+    project = saved_project(db)
+    transcript = saved_transcript(db, project)
+    topic = make_topic(project, transcript)
+    db.add(topic)
+    db.commit()
+    clip = make_clip(project, transcript, topic)
+    db.add(clip)
+    db.commit()
+
+    db.delete(topic)
+    db.commit()
+    db.expire_all()
+
+    assert db.get(Clip, clip.id).topic_id is None
+
+
+def test_deleting_a_project_removes_its_topics_and_clips(db):
+    project = saved_project(db)
+    transcript = saved_transcript(db, project)
+    topic = make_topic(project, transcript)
+    db.add(topic)
+    db.commit()
+    db.add(make_clip(project, transcript, topic))
+    db.commit()
+    db.expire_all()
+
+    db.delete(db.get(Project, project.id))
+    db.commit()
+
+    assert (count(db, Topic), count(db, Clip)) == (0, 0)
