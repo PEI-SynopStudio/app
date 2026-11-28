@@ -11,7 +11,7 @@ from app.core.config import (
 )
 from app.core.exceptions import JobDispatchError, JobNotFoundError, ConflictError, DomainValidationError
 from app.services.auth.identity_provider import IdentityProviderError
-from app.services.clips.clips import ClipsTranscriptNotReadyError
+from app.services.clips.clips import ClipNotFoundError, ClipsTranscriptNotReadyError
 from app.services.projects.documents import DocumentNotFoundError
 from app.services.projects.projects import LicenceNotConfirmedError, ProjectBusyError, ProjectNotFoundError
 from app.services.storage.object_storage import ObjectStorageError
@@ -44,6 +44,7 @@ SERVICE_ERRORS = (
     UploadNotFoundError,
     UploadIncompleteError,
     MediaNotReadyError,
+    ClipNotFoundError,
     DocumentNotFoundError,
     TranscriptNotFoundError,
     TranscriptAlreadyExistsError,
@@ -59,6 +60,7 @@ def http_error(exc: Exception) -> HTTPException:
             UploadNotFoundError,
             JobNotFoundError,
             MediaNotReadyError,
+            ClipNotFoundError,
             DocumentNotFoundError,
             TranscriptNotFoundError,
         ),

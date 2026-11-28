@@ -230,6 +230,15 @@ def latest_transcription_job(db: Session, project_id: uuid.UUID) -> Optional[Job
     return db.scalars(query).first()
 
 
+def latest_clip_proposal_job(db: Session, project_id: uuid.UUID) -> Optional[Job]:
+    query = (
+        select(Job)
+        .where(Job.project_id == project_id, Job.job_type == JobTypeEnum.CLIP_PROPOSAL)
+        .order_by(Job.created_at.desc())
+    )
+    return db.scalars(query).first()
+
+
 def queue_job(db: Session, job: Job) -> Job:
     """Committed before publishing, so a worker event never arrives while the job is still pending."""
     return _change_status(db, job, JobStatusEnum.QUEUED)

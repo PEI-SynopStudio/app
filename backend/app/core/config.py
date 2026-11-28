@@ -183,6 +183,7 @@ ERROR_TRANSCRIPT_ALREADY_EXISTS = "The video of project {project_id} is already 
 CLIPS_ROUTE_TAG = "clips"
 CLIPS_ROUTE = "/{project_id}/clips"
 CLIP_ROUTE = "/{project_id}/clips/{clip_id}"
+TOPICS_ROUTE = "/{project_id}/topics"
 
 DOCUMENTS_ROUTE_TAG = "documents"
 DOCUMENTS_ROUTE = "/{project_id}/documents"
@@ -1135,6 +1136,11 @@ AUDIT_CLIP_PROPOSED_FIELDS = {"title", "rationale", "intervals", "warnings", "sc
 AUDIT_CLIP_PROPOSAL_COMPLETED_FIELDS = {"clip_count", "discarded_count"}
 REPLACEABLE_CLIP_STATUSES = (ClipStatusEnum.PROPOSED, ClipStatusEnum.REJECTED)
 LOG_CLIP_PROPOSALS_DROPPED = "Clip proposals of job %s dropped: transcript %s no longer exists"
+AUDIT_DETAIL_PREVIOUS_STATUS = "previous_status"
+CLIP_REVIEW_AUDIT_ACTIONS = {
+    ClipStatusEnum.APPROVED: AuditAction.CLIP_APPROVED,
+    ClipStatusEnum.REJECTED: AuditAction.CLIP_REJECTED,
+}
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:

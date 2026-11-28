@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core.config import AuditAction, JobStatusEnum
-from app.database.models import AuditLog, Job, Transcript
+from app.database.models import AuditLog, Job, Transcript, TranscriptWord
 from app.main import app
 from app.schemas.clips import ClipOptions
 from app.schemas.job import ClipProposalParams, IngestionParams
@@ -17,6 +17,7 @@ from app.services.workflow.rabbitmq import get_dispatcher
 from conftest import sign_in
 from in_memory_object_storage import UnavailableObjectStorage
 from test_api_transcripts import UnreachableBroker, own
+from test_clip_proposal_results import INTERVAL, finish, proposals, start_job
 from test_submission import dispatcher, make_project, storage  # noqa: F401
 from test_transcription_results import completed, document, transcription  # noqa: F401
 
@@ -134,3 +135,119 @@ def test_a_new_video_is_refused_while_clips_are_proposed(client, stored, db):
 
     with pytest.raises(ClipProposalAlreadyRunningError):
         create_ingestion_job(db, project_id, IngestionParams(source_url=url), url)
+
+
+@pytest.fixture
+def proposed(db, stored):
+    project_id, object_storage = stored
+    transcript = db.scalar(select(Transcript))
+    job = start_job(db, transcript)
+    finish(db, job, object_storage, proposals(transcript, titles=("Primeiro", "Segundo")))
+    return project_id, job
+
+
+def clip_ids(client, project_id, **params):
+    return [clip["id"] for clip in client.get(clips_url(project_id), params=params).json()["clips"]]
+
+
+def test_the_clips_are_listed_with_the_latest_job_and_the_text_of_their_intervals(client, proposed):
+    project_id, job = proposed
+
+    body = client.get(clips_url(project_id)).json()
+
+    assert (body["job"]["job_id"], body["job"]["status"]) == (str(job.id), "completed")
+    assert [clip["title"] for clip in body["clips"]] == ["Primeiro", "Segundo"]
+    clip = body["clips"][0]
+    assert clip["intervals"] == [{**INTERVAL, "text": "Bom dia. Em 2024."}]
+    assert (clip["status"], clip["position"], clip["ai_generated"], clip["llm_model"], clip["reviewed_at"]) == (
+        "proposed", 0, True, "fake-model", None
+    )
+    assert clip["options"] == {
+        "min_duration_seconds": 15, "max_duration_seconds": 60, "topic": None, "audience": None, "aspect_ratio": "9:16"
+    }
+
+
+def test_a_project_without_proposals_lists_no_clips(client, db, user):
+    project_id = own(db, make_project(db), user)
+
+    assert client.get(clips_url(project_id)).json() == {"job": None, "clips": []}
+
+
+def test_the_clips_can_be_filtered_by_status(client, proposed):
+    project_id, _ = proposed
+    first, second = clip_ids(client, project_id)
+    client.patch(f"{clips_url(project_id)}/{first}", json={"status": "approved"})
+
+    assert clip_ids(client, project_id, status="approved") == [first]
+    assert clip_ids(client, project_id, status="proposed") == [second]
+
+
+def test_a_clip_shows_the_current_words_of_the_transcript(client, proposed, db):
+    project_id, _ = proposed
+    [clip_id, _] = clip_ids(client, project_id)
+    db.scalar(select(TranscriptWord).where(TranscriptWord.position == 1)).text = "dias."
+    db.commit()
+
+    clip = client.get(f"{clips_url(project_id)}/{clip_id}").json()
+
+    assert clip["intervals"][0]["text"] == "Bom dias. Em 2024."
+
+
+@pytest.mark.parametrize("status, action", [
+    ("approved", AuditAction.CLIP_APPROVED),
+    ("rejected", AuditAction.CLIP_REJECTED),
+])
+def test_reviewing_a_clip_is_audited(client, proposed, db, user, status, action):
+    project_id, _ = proposed
+    [clip_id, _] = clip_ids(client, project_id)
+
+    response = client.patch(f"{clips_url(project_id)}/{clip_id}", json={"status": status})
+
+    assert response.status_code == 200
+    assert response.json()["status"] == status
+    assert response.json()["reviewed_at"] is not None
+    [entry] = db.scalars(select(AuditLog).where(AuditLog.action == action)).all()
+    assert entry.details == {"clip_id": clip_id, "previous_status": "proposed"}
+    assert entry.actor_hash == actor_hash(user.id)
+
+
+def test_a_review_with_the_current_status_changes_nothing(client, proposed, db):
+    project_id, _ = proposed
+    [clip_id, _] = clip_ids(client, project_id)
+    url = f"{clips_url(project_id)}/{clip_id}"
+    first = client.patch(url, json={"status": "approved"}).json()
+
+    again = client.patch(url, json={"status": "approved"})
+
+    assert again.status_code == 200
+    assert again.json()["reviewed_at"] == first["reviewed_at"]
+    assert len(db.scalars(select(AuditLog).where(AuditLog.action == AuditAction.CLIP_APPROVED)).all()) == 1
+
+
+@pytest.mark.parametrize("body", [{}, {"status": "proposed"}, {"status": "published"}, {"status": "approved", "title": "x"}])
+def test_invalid_reviews_are_rejected(client, proposed, body):
+    project_id, _ = proposed
+    [clip_id, _] = clip_ids(client, project_id)
+
+    assert client.patch(f"{clips_url(project_id)}/{clip_id}", json=body).status_code == 422
+
+
+def test_a_clip_of_another_project_is_not_found(client, proposed, db, user):
+    project_id, _ = proposed
+    [clip_id, _] = clip_ids(client, project_id)
+    other = own(db, make_project(db), user)
+
+    for url in (f"{clips_url(other)}/{clip_id}", f"{clips_url(project_id)}/{uuid.uuid4()}"):
+        assert client.get(url).status_code == 404
+        assert client.patch(url, json={"status": "approved"}).status_code == 404
+
+
+def test_the_topics_are_listed_in_order(client, proposed):
+    project_id, _ = proposed
+
+    [topic] = client.get(f"/projects/{project_id}/topics").json()
+
+    assert {key: topic[key] for key in ("position", "first_sentence", "last_sentence", "start", "end", "title")} == {
+        "position": 0, "first_sentence": 0, "last_sentence": 1, "start": 1.0, "end": 2.65, "title": "Abertura"
+    }
+    assert (topic["ai_generated"], topic["llm_provider"], topic["llm_model"]) == (True, "fake", "fake-model")
