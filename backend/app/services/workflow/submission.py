@@ -1,10 +1,14 @@
+import io
 import logging
+from pathlib import PurePosixPath
 from typing import List, Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import (
+    CLIP_TRANSCRIPT_FILE,
+    CLIPS_DIR,
     DOWNLOAD_FILE,
     ERROR_MEDIA_NOT_READY,
     ERROR_STORAGE_UNAVAILABLE,
@@ -15,15 +19,23 @@ from app.core.config import (
     SourceType,
 )
 from app.database.models import Job, MediaAsset, UploadSession, User
-from app.schemas.job import IngestionParams, JobRequestMessage, TranscriptionParams
+from app.schemas.clips import ClipOptions
+from app.schemas.job import ClipProposalParams, IngestionParams, JobRequestMessage, TranscriptionParams
 from app.schemas.timecode import parse_time
+from app.schemas.transcript import TranscriptDocument, TranscriptResponse
 from app.services.projects.projects import require_ingestion_allowed
 from app.services.storage.local import LocalStorage
 from app.services.storage.object_storage import ObjectStorage, ObjectStorageError
 from app.services.video.playback import MediaNotReadyError
 from app.services.video.uploads import close_upload, source_key
 from app.services.workflow.dispatcher import JobDispatcher
-from app.services.workflow.jobs import create_ingestion_job, create_transcription_job, dispatch_job, fail_job
+from app.services.workflow.jobs import (
+    create_clip_proposal_job,
+    create_ingestion_job,
+    create_transcription_job,
+    dispatch_job,
+    fail_job,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +122,28 @@ def submit_transcription(
         audio_key=asset.audio_track.storage_key,
         time_offset_seconds=asset.time_start_seconds or VIDEO_START_SECONDS,
     )
+    return dispatch_job(db, dispatcher, job, request)
+
+
+def submit_clip_proposal(
+    db: Session,
+    object_storage: ObjectStorage,
+    dispatcher: JobDispatcher,
+    project_id: str,
+    transcript: TranscriptResponse,
+    options: ClipOptions,
+    actor: Optional[User] = None,
+) -> Job:
+    params = ClipProposalParams(transcript_id=transcript.id, options=options)
+    job = create_clip_proposal_job(db, project_id, params, transcript.media_asset_id, actor=actor)
+    key = PurePosixPath(CLIPS_DIR, str(job.id), CLIP_TRANSCRIPT_FILE).as_posix()
+    snapshot = TranscriptDocument(language=transcript.language, segments=transcript.segments)
+    try:
+        object_storage.put_stream(str(job.project_id), key, io.BytesIO(snapshot.model_dump_json().encode()))
+    except ObjectStorageError:
+        fail_job(db, job, JobErrorCodeEnum.INTERNAL_ERROR, ERROR_STORAGE_UNAVAILABLE)
+        raise
+    request = JobRequestMessage(job_id=job.id, project_id=job.project_id, parameters=params, transcript_key=key)
     return dispatch_job(db, dispatcher, job, request)
 
 

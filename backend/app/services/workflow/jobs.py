@@ -10,14 +10,19 @@ from sqlalchemy.orm import Session
 
 from app.core.config import (
     AUDIT_DETAIL_JOB_ID,
+    AUDIT_DETAIL_OPTIONS,
     AUDIT_DETAIL_SOURCE,
+    AUDIT_DETAIL_TRANSCRIPT_ID,
+    ERROR_CLIP_PROPOSAL_ALREADY_RUNNING,
     ERROR_INGESTION_ALREADY_RUNNING,
+    ERROR_INGESTION_DURING_CLIP_PROPOSAL,
     ERROR_INGESTION_DURING_TRANSCRIPTION,
     ERROR_TRANSCRIPTION_ALREADY_RUNNING,
     ERROR_INVALID_JOB_ID,
     ERROR_JOB_QUEUED_STALLED,
     ERROR_JOB_STALLED,
     ERROR_JOB_DISPATCH_FAILED,
+    JOB_ACTIVE_CLIP_PROPOSAL_INDEX,
     JOB_ACTIVE_INGESTION_INDEX,
     JOB_ACTIVE_STATUSES,
     JOB_ACTIVE_TRANSCRIPTION_INDEX,
@@ -36,6 +41,7 @@ from app.core.exceptions import JobNotFoundError
 from app.database.base import utc_now
 from app.database.models import Job, User
 from app.schemas.job import (
+    ClipProposalParams,
     IngestionParams,
     JobRequestMessage,
     JobStatusResponseSchema,
@@ -61,6 +67,10 @@ class TranscriptionAlreadyRunningError(Exception):
     pass
 
 
+class ClipProposalAlreadyRunningError(Exception):
+    pass
+
+
 # Create the job; the licence check, the one-active-job rule and the audit entry share one transaction.
 # Source: MS2 FR01 – Acceptance Criteria; FR02 – Outputs (asynchronous processing); FR18.
 def create_ingestion_job(
@@ -77,6 +87,7 @@ def create_ingestion_job(
     """
     project = require_ingestion_allowed(db, project_id)
     _require_no_active_transcription(db, project.id)
+    _require_no_active_clip_proposal(db, project.id)
     job = Job(
         project_id=project.id,
         media_asset_id=media_asset_id,
@@ -130,6 +141,45 @@ def create_transcription_job(
         raise
     record_audit(
         db, project.id, AuditAction.TRANSCRIPTION_REQUESTED, {AUDIT_DETAIL_JOB_ID: str(job.id)}, actor=actor
+    )
+    db.commit()
+    return job
+
+
+def create_clip_proposal_job(
+    db: Session,
+    project_id: str,
+    params: ClipProposalParams,
+    media_asset_id: uuid.UUID,
+    actor: Optional[User] = None,
+) -> Job:
+    project = require_ingestion_allowed(db, project_id)
+    job = Job(
+        project_id=project.id,
+        media_asset_id=media_asset_id,
+        job_type=JobTypeEnum.CLIP_PROPOSAL,
+        parameters=params.model_dump(mode=JSON_DUMP_MODE),
+    )
+    db.add(job)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        if exc.orig.diag.constraint_name == JOB_ACTIVE_CLIP_PROPOSAL_INDEX:
+            raise ClipProposalAlreadyRunningError(
+                ERROR_CLIP_PROPOSAL_ALREADY_RUNNING.format(project_id=project_id)
+            ) from exc
+        raise
+    record_audit(
+        db,
+        project.id,
+        AuditAction.CLIP_PROPOSAL_REQUESTED,
+        {
+            AUDIT_DETAIL_JOB_ID: str(job.id),
+            AUDIT_DETAIL_TRANSCRIPT_ID: str(params.transcript_id),
+            AUDIT_DETAIL_OPTIONS: params.options.model_dump(mode=JSON_DUMP_MODE),
+        },
+        actor=actor,
     )
     db.commit()
     return job
@@ -258,6 +308,17 @@ def _require_no_active_transcription(db: Session, project_id: uuid.UUID) -> None
     if db.scalar(active.limit(1)) is not None:
         db.rollback()
         raise TranscriptionAlreadyRunningError(ERROR_INGESTION_DURING_TRANSCRIPTION.format(project_id=project_id))
+
+
+def _require_no_active_clip_proposal(db: Session, project_id: uuid.UUID) -> None:
+    active = select(Job.id).where(
+        Job.project_id == project_id,
+        Job.job_type == JobTypeEnum.CLIP_PROPOSAL,
+        Job.status.in_(JOB_ACTIVE_STATUSES),
+    )
+    if db.scalar(active.limit(1)) is not None:
+        db.rollback()
+        raise ClipProposalAlreadyRunningError(ERROR_INGESTION_DURING_CLIP_PROPOSAL.format(project_id=project_id))
 
 
 def _has_stalled(job: Job) -> bool:

@@ -1118,6 +1118,13 @@ FK_TOPIC_ID = f"{TABLE_TOPICS}.id"
 CLIPS_STATUS_INDEX = "ix_clips_project_id_status"
 LLM_PROVIDER_MAX_LENGTH = 64
 PROMPT_VERSION_MAX_LENGTH = 64
+ERROR_CLIPS_TRANSCRIPT_NOT_READY = "Project {project_id} has no finished transcript yet."
+ERROR_CLIP_PROPOSAL_ALREADY_RUNNING = "Clip proposals are already being generated for project {project_id}."
+ERROR_INGESTION_DURING_CLIP_PROPOSAL = (
+    "The video of project {project_id} cannot be replaced while its clips are being proposed."
+)
+AUDIT_DETAIL_TRANSCRIPT_ID = "transcript_id"
+AUDIT_DETAIL_OPTIONS = "options"
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:
