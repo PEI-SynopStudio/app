@@ -41,7 +41,7 @@ porta 80 só redireciona para HTTPS.
 | http://localhost:8080/admin | Consola de administração do Keycloak (fora do Traefik) |
 
 Em desenvolvimento, o `docker-compose.override.yml` (carregado automaticamente) publica também a porta de cada serviço,
-só em `127.0.0.1`: Vite 5173, backend 8000, Postgres 5432, RabbitMQ 5672 e 15672 (interface), SeaweedFS 8333. É o que
+só em `127.0.0.1`: Vite 5173, backend 8000, Postgres 5432, RabbitMQ 5672 e 15672 (interface), SeaweedFS 8333, Ollama 11434. É o que
 os testes usam.
 
 ### Depois de mudar para HTTPS (ou de mudar `APP_PUBLIC_URL`)
@@ -110,7 +110,15 @@ valor por defeito em `config.py`.
 | `ollama-small` | Ollama | `qwen3:1.7b` | portáteis |
 | `openai-compatible` | OpenAI-compatible | `Qwen/Qwen3-8B` | vLLM ou outro servidor próprio; precisa de `LLM_API_KEY` |
 
-Até o serviço `ollama` entrar no `docker-compose.yml` (T4.16a), o Ollama corre no host:
+O serviço `ollama` do `docker-compose.yml` corre o Ollama num contentor. Os perfis `ollama-*` já apontam para ele
+(`http://ollama:11434`), por isso o `.env` só precisa de `LLM_PROFILE=ollama-small` nos portáteis. O modelo
+descarrega-se uma vez por máquina e fica no volume `ollama_models` (`docker compose down -v` também o apaga):
+
+    docker compose exec ollama ollama pull qwen3:1.7b   # portátil
+    docker compose exec ollama ollama pull qwen3:8b     # VM
+
+Para usar o Ollama do host em vez do contentor (por exemplo em macOS, onde o contentor não usa a GPU), arrancar com
+`docker compose up --scale ollama=0` (a porta 11434 já está ocupada pelo Ollama do host) e seguir estes passos:
 
 1. Instalar o Ollama: https://ollama.com/download
 2. Descarregar o modelo do perfil: `ollama pull qwen3:1.7b` (portátil) ou `ollama pull qwen3:8b` (VM).

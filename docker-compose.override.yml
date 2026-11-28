@@ -24,3 +24,7 @@ services:
   seaweedfs:
     ports:
       - "127.0.0.1:8333:8333"
+
+  ollama:
+    ports:
+      - "127.0.0.1:11434:11434"
