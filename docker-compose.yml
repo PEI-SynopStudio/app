@@ -130,6 +130,40 @@ services:
       seaweedfs:
         condition: service_healthy
 
+  clip-worker:
+    build: ./backend
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://pei:pei@rabbitmq:5672/}
+      S3_ACCESS_KEY: ${SEAWEEDFS_ACCESS_KEY:-pei}
+      S3_SECRET_KEY: ${SEAWEEDFS_SECRET_KEY:-pei}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LLM_PROFILE: ${LLM_PROFILE:-}
+      LLM_CONFIG_FILE: ${LLM_CONFIG_FILE:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_LOG_CONTENT: ${LLM_LOG_CONTENT:-false}
+      CLIP_RANKING_ENABLED: ${CLIP_RANKING_ENABLED:-false}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - ./backend:/app
+      - media_data:/data/media
+    command: python -m app.workers.clip_worker
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+
+  ollama:
+    image: ollama/ollama:0.40.18
+    volumes:
+      - ollama_models:/root/.ollama
+    restart: unless-stopped
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -236,4 +270,5 @@ volumes:
   seaweedfs_data:
   media_data:
   speech_models:
+  ollama_models:
   frontend_node_modules:

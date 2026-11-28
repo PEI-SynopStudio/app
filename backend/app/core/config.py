@@ -129,18 +129,8 @@ PROJECT_NULLABLE_FIELDS = ("description", "caption_style")
 ERROR_FIELD_NOT_NULLABLE = "{field} cannot be null."
 
 # --- Clips (FR10, FR11, FR12; US18, US21) ---
-CLIP_TITLE_MIN_LENGTH = 1
-CLIP_TITLE_MAX_LENGTH = 300
-CLIP_MIN_SCENES = 1
-CLIP_MAX_SCENES = 50
-CLIP_SCENE_MIN_START = 0.0
-CLIP_DURATION_DECIMALS = 3
-FIRST_CLIP_POSITION = 1
-# subtitle_language: null = the language spoken in the video.
-CLIP_NULLABLE_FIELDS = ("subtitle_language",)
 ERROR_INVALID_CLIP_ID = "Invalid clip ID: {clip_id!r}"
 ERROR_CLIP_NOT_FOUND = "Clip not found: {clip_id}"
-ERROR_SCENE_ORDER = "Invalid scene: it must end after it starts (start {start} s, end {end} s)."
 
 # --- Supporting documents (FR03, US08) ---
 DOCUMENT_KEY_FORMAT = "documents/{document_id}.{extension}"
@@ -193,6 +183,7 @@ ERROR_TRANSCRIPT_ALREADY_EXISTS = "The video of project {project_id} is already 
 CLIPS_ROUTE_TAG = "clips"
 CLIPS_ROUTE = "/{project_id}/clips"
 CLIP_ROUTE = "/{project_id}/clips/{clip_id}"
+TOPICS_ROUTE = "/{project_id}/topics"
 
 DOCUMENTS_ROUTE_TAG = "documents"
 DOCUMENTS_ROUTE = "/{project_id}/documents"
@@ -912,8 +903,6 @@ AUDIT_DETAIL_ERROR_CODE = "error_code"
 AUDIT_DETAIL_CLIP_ID = "clip_id"
 AUDIT_DETAIL_DOCUMENT_ID = "document_id"
 AUDIT_DETAIL_CHANGES = "changes"
-# Clip fields copied to the audit log when a clip is deleted, so its history shows what was removed (US30).
-AUDIT_CLIP_FIELDS = ("title", "scenes")
 AUDIT_TRANSCRIPTION_FIELDS = {"language", "model_name", "model_revision", "alignment_model_name", "alignment_model_revision", "word_count"}
 ERROR_TRANSCRIPT_COUNT_MISMATCH = (
     "The stored transcript holds {segments} segment(s) and {words} word(s), "
@@ -1125,6 +1114,33 @@ PROMPT_SENTENCE_LINE = "[{index}] ({start}, {duration}s) {speaker}: {text}"
 PROMPT_SENTENCE_LINE_NO_SPEAKER = "[{index}] ({start}, {duration}s) {text}"
 PROMPT_SENTENCE_MIN_DURATION_SECONDS = 1
 PROMPT_SENTENCE_SEPARATOR = "\n"
+TABLE_TOPICS = "topics"
+FK_TOPIC_ID = f"{TABLE_TOPICS}.id"
+CLIPS_STATUS_INDEX = "ix_clips_project_id_status"
+LLM_PROVIDER_MAX_LENGTH = 64
+PROMPT_VERSION_MAX_LENGTH = 64
+ERROR_CLIPS_TRANSCRIPT_NOT_READY = "Project {project_id} has no finished transcript yet."
+ERROR_CLIP_PROPOSAL_ALREADY_RUNNING = "Clip proposals are already being generated for project {project_id}."
+ERROR_INGESTION_DURING_CLIP_PROPOSAL = (
+    "The video of project {project_id} cannot be replaced while its clips are being proposed."
+)
+AUDIT_DETAIL_TRANSCRIPT_ID = "transcript_id"
+AUDIT_DETAIL_OPTIONS = "options"
+AUDIT_DETAIL_TOPIC_COUNT = "topic_count"
+AUDIT_DETAIL_LLM_PROVIDER = "llm_provider"
+AUDIT_DETAIL_LLM_MODEL = "llm_model"
+AUDIT_DETAIL_PROMPT_VERSION = "prompt_version"
+AUDIT_DETAIL_PROMPT_VERSIONS = "prompt_versions"
+AUDIT_DETAIL_AI_GENERATED = "ai_generated"
+AUDIT_CLIP_PROPOSED_FIELDS = {"title", "rationale", "intervals", "warnings", "score"}
+AUDIT_CLIP_PROPOSAL_COMPLETED_FIELDS = {"clip_count", "discarded_count"}
+REPLACEABLE_CLIP_STATUSES = (ClipStatusEnum.PROPOSED, ClipStatusEnum.REJECTED)
+LOG_CLIP_PROPOSALS_DROPPED = "Clip proposals of job %s dropped: transcript %s no longer exists"
+AUDIT_DETAIL_PREVIOUS_STATUS = "previous_status"
+CLIP_REVIEW_AUDIT_ACTIONS = {
+    ClipStatusEnum.APPROVED: AuditAction.CLIP_APPROVED,
+    ClipStatusEnum.REJECTED: AuditAction.CLIP_REJECTED,
+}
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:

@@ -21,7 +21,6 @@ from app.core.config import (
     LicenseType,
     ProjectStatus,
 )
-from app.schemas.clip import ClipResponse
 from app.schemas.document import DocumentResponse
 from app.schemas.patch import reject_nulls
 
@@ -96,7 +95,6 @@ class ProjectResponse(BaseModel):
     caption_style: Optional[CaptionStyle]
     created_at: datetime
     updated_at: datetime
-    clips: List[ClipResponse]
     documents: List[DocumentResponse]
 
 

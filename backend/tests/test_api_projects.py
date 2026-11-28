@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 
 from app.core.config import AuditAction, JobTypeEnum, MediaAssetStatus, SourceType
 from app.database.base import utc_now
-from app.database.models import AuditLog, Clip, Job, MediaAsset, Project, ProjectDocument
+from app.database.models import AuditLog, Clip, Job, MediaAsset, Project, ProjectDocument, Transcript
 from app.main import app
 from app.services.auth.auth import actor_hash
 from app.services.storage.local import LocalStorage, get_storage
@@ -173,7 +173,6 @@ def test_deleting_an_unknown_project_is_not_found(client):
 # --- Project settings, library and changes ---
 
 SETTINGS = {"description": "Pick the moments about AI.", "aspect_ratio": "16:9", "language": "en", "caption_style": None}
-CLIP_BODY = {"title": "Final advice", "scenes": [{"start": 3790, "end": 3818}]}
 
 
 def titles(response):
@@ -191,13 +190,38 @@ def updates(db):
     return db.scalars(select(AuditLog).where(AuditLog.action == AuditAction.PROJECT_UPDATED)).all()
 
 
+def add_clips(db, project_id, count):
+    project_uuid = uuid.UUID(project_id)
+    asset = MediaAsset(
+        project_id=project_uuid, source_type=SourceType.UPLOAD, file_name="video.mp4", status=MediaAssetStatus.READY
+    )
+    db.add(asset)
+    db.flush()
+    transcript = Transcript(
+        project_id=project_uuid, media_asset_id=asset.id, language="pt", model_name="large-v3-turbo",
+        model_revision="a" * 40, alignment_model_name="wav2vec2", alignment_model_revision="b" * 40, parameters={},
+        time_offset_seconds=0.0, storage_key="transcript/transcript.json", segment_count=0, word_count=0,
+        aligned_word_count=0,
+    )
+    db.add(transcript)
+    db.flush()
+    db.add_all(
+        Clip(
+            project_id=project_uuid, transcript_id=transcript.id, position=position, title="Final advice",
+            rationale="Complete argument.", intervals=[], duration_seconds=28.0, warnings=[], options={},
+            llm_provider="fake", llm_model="fake-model", prompt_versions={},
+        )
+        for position in range(count)
+    )
+    db.commit()
+
+
 def test_a_new_project_gets_the_default_settings(client):
     project = client.post("/projects", json=PROJECT_BODY).json()
 
     assert {key: project[key] for key in SETTINGS} == {
         "description": None, "aspect_ratio": "9:16", "language": "pt-PT", "caption_style": "classic"
     }
-    assert project["clips"] == []
     assert project["documents"] == []
 
 
@@ -262,10 +286,9 @@ def test_invalid_library_parameters_are_rejected(client, params):
     assert client.get("/projects", params=params).status_code == 422
 
 
-def test_the_library_counts_the_clips_of_each_project(client):
+def test_the_library_counts_the_clips_of_each_project(client, db):
     project_id = new_project(client)
-    client.post(f"/projects/{project_id}/clips", json=CLIP_BODY)
-    client.post(f"/projects/{project_id}/clips", json=CLIP_BODY)
+    add_clips(db, project_id, 2)
     new_project(client, "Without clips")
 
     counts = {item["title"]: item["clip_count"] for item in client.get("/projects").json()["items"]}
@@ -315,7 +338,7 @@ def test_changing_an_unknown_project_is_not_found(client):
 
 def test_deleting_a_project_removes_its_clips_and_documents(client, db, object_storage):
     project_id = new_project(client)
-    client.post(f"/projects/{project_id}/clips", json=CLIP_BODY)
+    add_clips(db, project_id, 1)
     client.post(f"/projects/{project_id}/documents", files={"file": ("slides.pdf", b"%PDF-1.7", "application/pdf")})
 
     assert client.delete(f"/projects/{project_id}").status_code == 204

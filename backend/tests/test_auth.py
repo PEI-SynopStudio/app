@@ -18,11 +18,12 @@ from app.core.config import (
     get_settings,
 )
 from app.database.base import utc_now
-from app.database.models import AuthSession, Project, User
+from app.database.models import AuthSession, Clip, Project, User
 from app.main import app
 from app.services.auth.identity_provider import LoginRejectedError
 from conftest import add_user, sign_in
 from fake_identity_provider import ACCOUNT_URL, AUTHORIZATION_URL, make_claims
+from test_api_projects import add_clips
 
 PROJECT_BODY = {
     "title": "Debate",
@@ -331,8 +332,6 @@ def test_the_account_page_is_the_keycloak_one(client):
 
 # --- Owner-only project access (MS3 §1.1.6) ---
 
-CLIP_BODY = {"title": "Final advice", "scenes": [{"start": 3790, "end": 3818}]}
-
 
 def stranger_client(session_factory):
     """A second signed-in browser, of another account."""
@@ -362,8 +361,11 @@ def test_the_library_lists_only_the_users_own_projects(client, user, session_fac
 
 def test_someone_elses_project_answers_like_a_missing_one(client, user, session_factory):
     owner = sign_in(client, session_factory, user)
-    url = f"/projects/{owner.post('/projects', json=PROJECT_BODY).json()['id']}"
-    clip_id = owner.post(f"{url}/clips", json=CLIP_BODY).json()["id"]
+    project_id = owner.post("/projects", json=PROJECT_BODY).json()["id"]
+    url = f"/projects/{project_id}"
+    with session_factory() as db:
+        add_clips(db, project_id, 1)
+        clip_id = str(db.scalar(select(Clip.id)))
     clip_url = f"{url}/clips/{clip_id}"
     stranger = stranger_client(session_factory)
 
@@ -371,9 +373,10 @@ def test_someone_elses_project_answers_like_a_missing_one(client, user, session_
     assert stranger.get(url).status_code == 404
     assert stranger.patch(url, json={"title": "Taken"}).status_code == 404
     assert stranger.get(f"{url}/clips").status_code == 404
-    assert stranger.post(f"{url}/clips", json=CLIP_BODY).status_code == 404
-    assert stranger.patch(clip_url, json={"title": "Taken"}).status_code == 404
-    assert stranger.delete(clip_url).status_code == 404
+    assert stranger.post(f"{url}/clips", json={}).status_code == 404
+    assert stranger.get(clip_url).status_code == 404
+    assert stranger.patch(clip_url, json={"status": "approved"}).status_code == 404
+    assert stranger.get(f"{url}/topics").status_code == 404
     assert stranger.get(f"{url}/documents").status_code == 404
     assert stranger.delete(url).status_code == 404
     assert owner.get(url).json()["title"] == "Debate"

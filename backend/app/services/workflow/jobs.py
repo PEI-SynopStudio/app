@@ -10,14 +10,19 @@ from sqlalchemy.orm import Session
 
 from app.core.config import (
     AUDIT_DETAIL_JOB_ID,
+    AUDIT_DETAIL_OPTIONS,
     AUDIT_DETAIL_SOURCE,
+    AUDIT_DETAIL_TRANSCRIPT_ID,
+    ERROR_CLIP_PROPOSAL_ALREADY_RUNNING,
     ERROR_INGESTION_ALREADY_RUNNING,
+    ERROR_INGESTION_DURING_CLIP_PROPOSAL,
     ERROR_INGESTION_DURING_TRANSCRIPTION,
     ERROR_TRANSCRIPTION_ALREADY_RUNNING,
     ERROR_INVALID_JOB_ID,
     ERROR_JOB_QUEUED_STALLED,
     ERROR_JOB_STALLED,
     ERROR_JOB_DISPATCH_FAILED,
+    JOB_ACTIVE_CLIP_PROPOSAL_INDEX,
     JOB_ACTIVE_INGESTION_INDEX,
     JOB_ACTIVE_STATUSES,
     JOB_ACTIVE_TRANSCRIPTION_INDEX,
@@ -36,6 +41,7 @@ from app.core.exceptions import JobNotFoundError
 from app.database.base import utc_now
 from app.database.models import Job, User
 from app.schemas.job import (
+    ClipProposalParams,
     IngestionParams,
     JobRequestMessage,
     JobStatusResponseSchema,
@@ -46,6 +52,7 @@ from app.services.audit.audit import record_audit
 from app.services.projects.projects import require_ingestion_allowed
 from app.services.storage.object_storage import ObjectStorage
 from app.services.workflow.dispatcher import JobDispatcher
+from app.services.workflow.clip_proposal_results import record_clip_proposal_outcome
 from app.services.workflow.ingestion_results import record_ingestion_outcome
 from app.services.workflow.transcription_results import record_transcription_outcome
 from app.services.workflow.state_machine import ApplyResult, JobSnapshot, apply_event, change_status
@@ -58,6 +65,10 @@ class IngestionAlreadyRunningError(Exception):
 
 
 class TranscriptionAlreadyRunningError(Exception):
+    pass
+
+
+class ClipProposalAlreadyRunningError(Exception):
     pass
 
 
@@ -77,6 +88,7 @@ def create_ingestion_job(
     """
     project = require_ingestion_allowed(db, project_id)
     _require_no_active_transcription(db, project.id)
+    _require_no_active_clip_proposal(db, project.id)
     job = Job(
         project_id=project.id,
         media_asset_id=media_asset_id,
@@ -135,6 +147,45 @@ def create_transcription_job(
     return job
 
 
+def create_clip_proposal_job(
+    db: Session,
+    project_id: str,
+    params: ClipProposalParams,
+    media_asset_id: uuid.UUID,
+    actor: Optional[User] = None,
+) -> Job:
+    project = require_ingestion_allowed(db, project_id)
+    job = Job(
+        project_id=project.id,
+        media_asset_id=media_asset_id,
+        job_type=JobTypeEnum.CLIP_PROPOSAL,
+        parameters=params.model_dump(mode=JSON_DUMP_MODE),
+    )
+    db.add(job)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        if exc.orig.diag.constraint_name == JOB_ACTIVE_CLIP_PROPOSAL_INDEX:
+            raise ClipProposalAlreadyRunningError(
+                ERROR_CLIP_PROPOSAL_ALREADY_RUNNING.format(project_id=project_id)
+            ) from exc
+        raise
+    record_audit(
+        db,
+        project.id,
+        AuditAction.CLIP_PROPOSAL_REQUESTED,
+        {
+            AUDIT_DETAIL_JOB_ID: str(job.id),
+            AUDIT_DETAIL_TRANSCRIPT_ID: str(params.transcript_id),
+            AUDIT_DETAIL_OPTIONS: params.options.model_dump(mode=JSON_DUMP_MODE),
+        },
+        actor=actor,
+    )
+    db.commit()
+    return job
+
+
 def get_job(db: Session, project_id: str, job_id: str) -> Job:
     try:
         job = db.get(Job, uuid.UUID(job_id))
@@ -174,6 +225,15 @@ def latest_transcription_job(db: Session, project_id: uuid.UUID) -> Optional[Job
     query = (
         select(Job)
         .where(Job.project_id == project_id, Job.job_type == JobTypeEnum.TRANSCRIPTION)
+        .order_by(Job.created_at.desc())
+    )
+    return db.scalars(query).first()
+
+
+def latest_clip_proposal_job(db: Session, project_id: uuid.UUID) -> Optional[Job]:
+    query = (
+        select(Job)
+        .where(Job.project_id == project_id, Job.job_type == JobTypeEnum.CLIP_PROPOSAL)
         .order_by(Job.created_at.desc())
     )
     return db.scalars(query).first()
@@ -227,6 +287,7 @@ def apply_job_event(
         _store(job, result.job)
         record_ingestion_outcome(db, job)
         record_transcription_outcome(db, job, open_object_storage)
+        record_clip_proposal_outcome(db, job, open_object_storage)
     elif result.outcome == ApplyOutcome.REJECTED:
         logger.warning(LOG_JOB_EVENT_REJECTED, event.job_id, result.reason)
     db.commit()
@@ -260,6 +321,17 @@ def _require_no_active_transcription(db: Session, project_id: uuid.UUID) -> None
         raise TranscriptionAlreadyRunningError(ERROR_INGESTION_DURING_TRANSCRIPTION.format(project_id=project_id))
 
 
+def _require_no_active_clip_proposal(db: Session, project_id: uuid.UUID) -> None:
+    active = select(Job.id).where(
+        Job.project_id == project_id,
+        Job.job_type == JobTypeEnum.CLIP_PROPOSAL,
+        Job.status.in_(JOB_ACTIVE_STATUSES),
+    )
+    if db.scalar(active.limit(1)) is not None:
+        db.rollback()
+        raise ClipProposalAlreadyRunningError(ERROR_INGESTION_DURING_CLIP_PROPOSAL.format(project_id=project_id))
+
+
 def _has_stalled(job: Job) -> bool:
     settings = get_settings()
     if job.status != JobStatusEnum.PROCESSING:
@@ -281,6 +353,7 @@ def _change_status(
     _store(job, change_status(_snapshot(job), target, utc_now(), error_code, error_message))
     record_ingestion_outcome(db, job)
     record_transcription_outcome(db, job)
+    record_clip_proposal_outcome(db, job)
     db.commit()
     return job
 
