@@ -28,3 +28,16 @@ services:
   ollama:
     ports:
       - "127.0.0.1:11434:11434"
+
+  traefik:
+    ports:
+      - "127.0.0.1:8443:8443"
+
+  keycloak:
+    labels:
+      # Keycloak also at https://localhost:8443, the address Google accepts for sign-in in development
+      # (set KEYCLOAK_PUBLIC_URL=https://localhost:8443 in .env; README "Login com Google").
+      # Same paths as the auth.localhost router; another port is another origin, so the app's scripts can't read it.
+      - traefik.http.routers.auth-localhost.rule=Host(`localhost`) && (PathPrefix(`/realms/`) || PathPrefix(`/resources/`))
+      - traefik.http.routers.auth-localhost.entrypoints=authsecure
+      - traefik.http.routers.auth-localhost.service=auth
