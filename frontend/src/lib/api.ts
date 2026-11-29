@@ -9,12 +9,19 @@ export const HTTP_STATUS = {
   noContent: 204,
   unauthorized: 401,
   forbidden: 403,
+  notFound: 404,
   conflict: 409,
+  unprocessable: 422,
+  serviceUnavailable: 503,
 } as const;
 
-const JSON_CONTENT_TYPE = "application/json";
+// The 2xx range: what fetch's Response.ok means, for requests that don't go through fetch (upload chunks).
+const SUCCESS_MIN = 200;
+const SUCCESS_MAX = 299;
+
+export const JSON_CONTENT_TYPE = "application/json";
 const CONTENT_TYPE_HEADER = "Content-Type";
-const ACCEPT_HEADER = "Accept";
+export const ACCEPT_HEADER = "Accept";
 
 export type QueryParams = Record<string, string | number | boolean | undefined>;
 
@@ -61,15 +68,20 @@ export async function apiFetch<T>(path: string, request: ApiRequest = {}): Promi
 
   const response = await fetch(apiUrl(path, query), { ...init, headers, credentials: "same-origin" });
   if (response.status === HTTP_STATUS.unauthorized && onUnauthorized === "redirect") redirectToLogin();
-  if (!response.ok) throw new ApiError(response.status, await readDetail(response));
+  if (!response.ok) throw new ApiError(response.status, parseErrorDetail(await response.text()));
   if (response.status === HTTP_STATUS.noContent) return undefined as T;
   return (await response.json()) as T;
 }
 
+/** Whether an HTTP status is a success (2xx). */
+export function isOkStatus(status: number): boolean {
+  return status >= SUCCESS_MIN && status <= SUCCESS_MAX;
+}
+
 /** FastAPI puts the reason in "detail"; null when the body is not JSON (a proxy error page, say). */
-async function readDetail(response: Response): Promise<unknown> {
+export function parseErrorDetail(text: string): unknown {
   try {
-    const body: unknown = await response.json();
+    const body: unknown = JSON.parse(text);
     return typeof body === "object" && body !== null && "detail" in body ? body.detail : null;
   } catch {
     return null;
@@ -77,7 +89,7 @@ async function readDetail(response: Response): Promise<unknown> {
 }
 
 /** The session ended mid-task: sign in again and come back here. Never from the login page itself (no loop). */
-function redirectToLogin(): void {
+export function redirectToLogin(): void {
   if (window.location.pathname === PATHS.login) return;
   window.location.assign(loginPageUrl(currentPath(), { expired: true }));
 }
