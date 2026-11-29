@@ -48,6 +48,7 @@ from app.core.config import (
     URL_MAX_LENGTH,
     USER_AGENT_HEADER,
     LoginErrorCode,
+    LoginProvider,
     get_settings,
 )
 from app.database.models import User
@@ -79,25 +80,29 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix=AUTH_ROUTE_PREFIX, tags=[AUTH_ROUTE_TAG])
 
 
-# Send the browser to the Keycloak sign-in page; with reauth it must enter the password again.
+# Send the browser to the Keycloak sign-in page; with reauth it must enter the password again,
+# with provider (e.g. ?provider=google) it goes straight to that sign-in. An unknown provider answers 422.
 # Source: OpenID Connect Core 1.0 §3.1.2; architecture §2; T4.25 (re-authentication before deleting the account).
 @router.get(LOGIN_ROUTE, status_code=status.HTTP_302_FOUND, response_class=RedirectResponse)
 def login(
     next_path: Optional[str] = Query(None, alias=NEXT_QUERY_PARAM),
     reauth: bool = False,
+    provider: Optional[LoginProvider] = None,
     identity_provider: IdentityProvider = Depends(get_identity_provider),
 ):
-    return _start_login(identity_provider, next_path, reauthenticate=reauth)
+    return _start_login(identity_provider, next_path, reauthenticate=reauth, provider=provider)
 
 
-# Send the browser to the Keycloak sign-up page, which asks for name, email, password, age group and the terms.
+# Send the browser to the Keycloak sign-up page, which asks for name, email, password, age group and the terms;
+# with provider the account is created at the first sign-in there, which still asks for the age group and the terms.
 # Source: MS3 §1.1.2, §1.4.1; Keycloak 26.1 prompt=create.
 @router.get(REGISTER_ROUTE, status_code=status.HTTP_302_FOUND, response_class=RedirectResponse)
 def register(
     next_path: Optional[str] = Query(None, alias=NEXT_QUERY_PARAM),
+    provider: Optional[LoginProvider] = None,
     identity_provider: IdentityProvider = Depends(get_identity_provider),
 ):
-    return _start_login(identity_provider, next_path, register=True)
+    return _start_login(identity_provider, next_path, register=True, provider=provider)
 
 
 # Finish the sign-in: check the state, exchange the code, create or refresh the account and open a session.
@@ -215,10 +220,13 @@ def _start_login(
     *,
     register: bool = False,
     reauthenticate: bool = False,
+    provider: Optional[LoginProvider] = None,
 ) -> RedirectResponse:
     login_request = new_login_request(_safe_next_path(next_path))
     try:
-        url = identity_provider.authorization_url(login_request, register=register, reauthenticate=reauthenticate)
+        url = identity_provider.authorization_url(
+            login_request, register=register, reauthenticate=reauthenticate, provider=provider
+        )
     except IdentityProviderError:
         logger.error(LOG_IDENTITY_PROVIDER_UNAVAILABLE, exc_info=True)
         return _login_failed(LoginErrorCode.IDENTITY_PROVIDER_UNAVAILABLE)

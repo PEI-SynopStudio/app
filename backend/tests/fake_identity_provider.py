@@ -42,9 +42,11 @@ class FakeIdentityProvider(IdentityProvider):
         self.ended_accounts = []
         self.deleted_accounts = []
 
-    def authorization_url(self, login, *, register=False, reauthenticate=False):
+    def authorization_url(self, login, *, register=False, reauthenticate=False, provider=None):
         self._check()
         params = {"state": login.state, "register": register, "reauthenticate": reauthenticate}
+        if provider is not None:
+            params["provider"] = provider.value
         return str(httpx.URL(AUTHORIZATION_URL, params=params))
 
     def complete_login(self, code, login: LoginRequest):

@@ -52,6 +52,7 @@ from app.core.config import (
     URL_SEGMENT_SAFE_CHARACTERS,
     AgeGroup,
     LoginErrorCode,
+    LoginProvider,
     get_settings,
 )
 from app.services.auth.identity_provider import (
@@ -99,8 +100,22 @@ class KeycloakIdentityProvider(IdentityProvider):
         self._admin_token_renew_at = 0.0
 
     # Send the browser to Keycloak with state, nonce and the PKCE challenge.
-    # Source: OpenID Connect Core 1.0 §3.1.2.1; RFC 7636 §4.3; Keycloak 26.1 prompt=create.
-    def authorization_url(self, login: LoginRequest, *, register: bool = False, reauthenticate: bool = False) -> str:
+    # Source: OpenID Connect Core 1.0 §3.1.2.1; RFC 7636 §4.3; Keycloak 26.1 prompt=create; Keycloak kc_idp_hint.
+    def authorization_url(
+        self,
+        login: LoginRequest,
+        *,
+        register: bool = False,
+        reauthenticate: bool = False,
+        provider: Optional[LoginProvider] = None,
+    ) -> str:
+        """With a provider, Keycloak skips its page and sends the browser to it (identity brokering).
+
+        prompt=create is left out then: it would open the registration form and ignore the hint. A first sign-in
+        with Google creates the account and still asks for the age group and the terms (first broker login).
+        Re-authentication with Google forces a new sign-in at Keycloak, so auth_time is renewed, but Google may
+        not ask for its password again if the browser is still signed in there.
+        """
         params = {
             "client_id": self._client_id,
             "response_type": OIDC_RESPONSE_TYPE,
@@ -111,7 +126,9 @@ class KeycloakIdentityProvider(IdentityProvider):
             "code_challenge": code_challenge(login.code_verifier),
             "code_challenge_method": PKCE_METHOD,
         }
-        if register:
+        if provider is not None:
+            params["kc_idp_hint"] = provider.value
+        if register and provider is None:
             params["prompt"] = OIDC_PROMPT_CREATE
         elif reauthenticate:
             params["prompt"] = OIDC_PROMPT_LOGIN

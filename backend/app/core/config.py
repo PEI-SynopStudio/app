@@ -799,6 +799,16 @@ OIDC_PROMPT_CREATE = "create"
 OIDC_PROMPT_LOGIN = "login"
 OIDC_REAUTH_MAX_AGE = "0"
 
+
+class LoginProvider(str, Enum):
+    """External sign-ins offered next to email and password (?provider= on /auth/login and /auth/register).
+
+    Each value is the alias of an identity provider in the Keycloak realm, sent as kc_idp_hint.
+    """
+
+    GOOGLE = "google"
+
+
 # Keycloak paths, relative to KEYCLOAK_PUBLIC_URL or KEYCLOAK_INTERNAL_URL.
 KEYCLOAK_ISSUER_PATH = "/realms/{realm}"
 KEYCLOAK_DISCOVERY_PATH = "/realms/{realm}/.well-known/openid-configuration"
