@@ -15,6 +15,14 @@ export const AUTH_ROUTES = {
 } as const;
 
 const REAUTH_PARAM = "reauth";
+const PROVIDER_PARAM = "provider";
+
+/** External sign-ins next to email and password (backend LoginProvider; each is an identity provider of the realm). */
+export const LOGIN_PROVIDERS = {
+  google: "google",
+} as const;
+
+export type LoginProvider = (typeof LOGIN_PROVIDERS)[keyof typeof LOGIN_PROVIDERS];
 
 /** Detail of the 403 that asks for a fresh sign-in before deleting the account (REAUTHENTICATION_REQUIRED_CODE). */
 export const REAUTHENTICATION_REQUIRED = "reauthentication_required";
@@ -66,16 +74,18 @@ export async function fetchCurrentUser(): Promise<User | null> {
   }
 }
 
-// Leave the app for the Keycloak sign-in page; the backend brings the browser back to next.
-// Source: backend GET /auth/login.
-export function signIn(next: string = PATHS.app): void {
-  window.location.assign(apiUrl(AUTH_ROUTES.login, { [QUERY.next]: next }));
+// Leave the app for the Keycloak sign-in page, or straight for Google with provider;
+// the backend brings the browser back to next.
+// Source: backend GET /auth/login (?provider= becomes kc_idp_hint).
+export function signIn(next: string = PATHS.app, provider?: LoginProvider): void {
+  window.location.assign(apiUrl(AUTH_ROUTES.login, { [QUERY.next]: next, [PROVIDER_PARAM]: provider }));
 }
 
-// Leave the app for the Keycloak sign-up page (name, email, password, age group, terms).
+// Leave the app for the Keycloak sign-up page (name, email, password, age group, terms), or for Google with
+// provider: the first Google sign-in creates the account and still asks for the age group and the terms.
 // Source: backend GET /auth/register; MS3 §1.4.1.
-export function signUp(next: string = PATHS.app): void {
-  window.location.assign(apiUrl(AUTH_ROUTES.register, { [QUERY.next]: next }));
+export function signUp(next: string = PATHS.app, provider?: LoginProvider): void {
+  window.location.assign(apiUrl(AUTH_ROUTES.register, { [QUERY.next]: next, [PROVIDER_PARAM]: provider }));
 }
 
 // Ask for the password again, then come back to next (before deleting the account).
