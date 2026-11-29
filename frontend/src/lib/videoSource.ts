@@ -54,7 +54,7 @@ export const ACCEPT_ATTRIBUTE = [
   ...ACCEPTED_VIDEO_MIME_TYPES,
 ].join(",");
 
-const FILE_MESSAGES = {
+export const FILE_MESSAGES = {
   extension: `This file type isn't supported. Choose an ${ACCEPTED_FORMATS_LABEL} video.`,
   mimeType: `This file doesn't look like a video. Choose an ${ACCEPTED_FORMATS_LABEL} video.`,
   nameTooLong: `The file name is too long. Rename the file to ${FILE_NAME_MAX_LENGTH} characters or fewer.`,
@@ -63,7 +63,7 @@ const FILE_MESSAGES = {
   tooLong: `This video is longer than ${MAX_DURATION_SECONDS / SECONDS_PER_HOUR} hours, the limit for one project.`,
 } as const;
 
-const LINK_MESSAGES = {
+export const LINK_MESSAGES = {
   invalid: "This doesn't look like a link. Copy the address of the video page and paste it here.",
   tooLong: "This link is too long. Copy the address of the video page again.",
   domain: `Only ${Object.values(PLATFORM_LABELS).join(" and ")} links can be imported.`,
