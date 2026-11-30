@@ -1,10 +1,5 @@
-import type { ProjectStatus } from "../data/mock";
-
-const LABEL: Record<ProjectStatus, string> = {
-  draft: "Draft",
-  archived: "Archived",
-};
+import { projectStatusLabel, type ProjectStatus } from "../lib/projects";
 
 export function StatusBadge({ status }: { status: ProjectStatus }) {
-  return <span className={`badge badge--${status}`}>{LABEL[status]}</span>;
+  return <span className={`badge badge--${status}`}>{projectStatusLabel(status)}</span>;
 }

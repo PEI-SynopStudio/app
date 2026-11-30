@@ -1,47 +1,62 @@
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link } from "react-router";
 import { IconPlus, IconSearch } from "../../components/Icons";
 import { StatusBadge } from "../../components/StatusBadge";
 import { Waveform } from "../../components/Waveform";
-import { projects, sceneRanges, type Project, type ProjectStatus } from "../../data/mock";
 import { usePageEnter } from "../../hooks/useMotion";
 import { DURATION, EASE, Flip, gsap, prefersReducedMotion, useGSAP } from "../../lib/gsap";
-import { formatDate, formatTime, plural, seedFrom, toRanges } from "../../lib/utils";
+import { PATHS, projectPath } from "../../lib/paths";
+import {
+  fetchProjects,
+  PROJECT_STATUSES,
+  PROJECT_TITLE_MAX_LENGTH,
+  type ProjectListQuery,
+  type ProjectStatus,
+  type ProjectSummary,
+} from "../../lib/projects";
+import { formatDate, plural, seedFrom } from "../../lib/utils";
 
 type Filter = "all" | ProjectStatus;
 
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "draft", label: "Drafts" },
-  { value: "archived", label: "Archived" },
-];
-
+const ALL = "all" as const;
 const THUMB_BARS = 36;
+/** Waits this long after the last key press before searching, so typing doesn't send a request per letter. */
+const SEARCH_DELAY_MS = 300;
 
-function matches(project: Project, filter: Filter, query: string) {
-  const byStatus = filter === "all" || project.status === filter;
-  const q = query.trim().toLowerCase();
-  return byStatus && (q === "" || project.title.toLowerCase().includes(q));
-}
+const MESSAGES = {
+  loading: "Loading your projects…",
+  loadFailed: "Your projects couldn't be loaded. Check your connection and try again.",
+  loadMoreFailed: "More projects couldn't be loaded. Try again.",
+  empty: "You don't have any projects yet.",
+  noMatch: "No projects match your search.",
+} as const;
 
-function countBy(filter: Filter) {
-  return projects.filter((project) => filter === "all" || project.status === filter).length;
-}
+type Load =
+  | { status: "loading" }
+  | { status: "failed" }
+  | { status: "ready"; items: ProjectSummary[]; total: number };
 
+/** The signed-in user's project library (GET /projects): search by title, filter by status, most recent first. */
 export function Projects() {
   const pageRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const layoutState = useRef<ReturnType<typeof Flip.getState> | null>(null);
-  const [filter, setFilter] = useState<Filter>("all");
+  // Bumped by every new search, so a late "Load more" answer for an older one is dropped.
+  const generation = useRef(0);
+  const [filter, setFilter] = useState<Filter>(ALL);
+  // What is typed, and the search sent once typing pauses.
   const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [version, setVersion] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
 
   usePageEnter(pageRef);
 
-  const visible = projects.filter((project) => matches(project, filter, query));
-
-  // FLIP: o layout é capturado antes da mudança; depois do render, os cartões deslizam
-  // das posições antigas para as novas e os que entram aparecem com fade + escala.
-  const { contextSafe } = useGSAP(
+  // FLIP: the layout is captured before new results are shown; after the render the cards slide from their
+  // old places to the new ones, and the ones that come in fade and scale in (on the first load, all of them).
+  useGSAP(
     () => {
       const state = layoutState.current;
       layoutState.current = null;
@@ -58,76 +73,154 @@ export function Projects() {
           ),
       });
     },
-    { scope: gridRef, dependencies: [filter, query] },
+    { scope: gridRef, dependencies: [load] },
   );
 
-  const captureLayout = contextSafe(() => {
-    layoutState.current = Flip.getState(gsap.utils.toArray<HTMLElement>("[data-flip-id]", gridRef.current));
-  });
+  const listQuery: ProjectListQuery = { q: search, status: filter === ALL ? undefined : filter };
+  const isFiltered = filter !== ALL || search !== "";
 
-  function changeFilter(next: Filter) {
-    if (next === filter) return;
-    captureLayout();
-    setFilter(next);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(query.trim()), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  // The first page of each search; the request of a search that was replaced is aborted.
+  useEffect(() => {
+    const controller = new AbortController();
+    generation.current += 1;
+    fetchProjects({ q: search, status: filter === ALL ? undefined : filter }, controller.signal).then(
+      (page) => {
+        if (controller.signal.aborted) return;
+        layoutState.current = cardLayout(gridRef.current);
+        setLoadMoreFailed(false);
+        setLoad({ status: "ready", items: page.items, total: page.total });
+      },
+      () => {
+        if (!controller.signal.aborted) setLoad({ status: "failed" });
+      },
+    );
+    return () => controller.abort();
+  }, [filter, search, version]);
+
+  async function loadMore() {
+    if (load.status !== "ready" || loadingMore) return;
+    const current = generation.current;
+    setLoadingMore(true);
+    setLoadMoreFailed(false);
+    try {
+      const page = await fetchProjects({ ...listQuery, offset: load.items.length });
+      if (current !== generation.current) return;
+      layoutState.current = cardLayout(gridRef.current);
+      setLoad((previous) =>
+        previous.status === "ready"
+          ? { status: "ready", items: appendNew(previous.items, page.items), total: page.total }
+          : previous,
+      );
+    } catch {
+      if (current === generation.current) setLoadMoreFailed(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  function changeFilter(event: ChangeEvent<HTMLSelectElement>) {
+    setFilter(event.target.value as Filter);
   }
 
   function changeQuery(event: ChangeEvent<HTMLInputElement>) {
-    captureLayout();
     setQuery(event.target.value);
   }
 
   function clearFilters() {
-    captureLayout();
-    setFilter("all");
+    setFilter(ALL);
     setQuery("");
+    setSearch("");
   }
+
+  function retry() {
+    setLoad({ status: "loading" });
+    setVersion((current) => current + 1);
+  }
+
+  const subtitle = subtitleOf(load, isFiltered);
 
   return (
     <div className="page" ref={pageRef}>
       <header className="page-header" data-enter>
         <div>
           <h1 className="page-title">Projects</h1>
-          <p className="page-subtitle">{plural(projects.length, "project", "projects")} in your library</p>
+          {subtitle && <p className="page-subtitle">{subtitle}</p>}
         </div>
-        <Link to="/app/new" className="btn btn--primary">
+        <Link to={PATHS.newProject} className="btn btn--primary">
           <IconPlus /> New Project
         </Link>
       </header>
 
       <div className="toolbar" data-enter>
-        <div className="segmented" role="group" aria-label="Filter by status">
-          {FILTERS.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              className="segmented__btn"
-              aria-pressed={filter === item.value}
-              onClick={() => changeFilter(item.value)}
-            >
-              {item.label}
-              <span className="segmented__count">{countBy(item.value)}</span>
-            </button>
-          ))}
-        </div>
+        <label className="toolbar__filter">
+          <span className="sr-only">Filter by status</span>
+          <select className="input" value={filter} onChange={changeFilter}>
+            <option value={ALL}>All statuses</option>
+            {PROJECT_STATUSES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
 
         <label className="search">
           <span className="sr-only">Search projects</span>
           <IconSearch />
-          <input className="input" type="search" placeholder="Search…" value={query} onChange={changeQuery} />
+          <input
+            className="input"
+            type="search"
+            placeholder="Search…"
+            maxLength={PROJECT_TITLE_MAX_LENGTH}
+            value={query}
+            onChange={changeQuery}
+          />
         </label>
       </div>
 
-      <div className="project-grid" ref={gridRef}>
-        {visible.map((project) => (
-          <ProjectCard key={project.id} project={project} />
-        ))}
-      </div>
+      {load.status === "failed" ? (
+        <div className="empty" role="alert">
+          <p>{MESSAGES.loadFailed}</p>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={retry}>
+            Try again
+          </button>
+        </div>
+      ) : (
+        <div className="project-grid" ref={gridRef} aria-busy={load.status === "loading"}>
+          {load.status === "ready" &&
+            load.items.map((project) => <ProjectCard key={project.id} project={project} />)}
+        </div>
+      )}
 
-      {visible.length === 0 && (
+      {load.status === "ready" && load.items.length === 0 && (
         <div className="empty">
-          <p>No projects match your search.</p>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={clearFilters}>
-            Clear filters
+          <p>{isFiltered ? MESSAGES.noMatch : MESSAGES.empty}</p>
+          {isFiltered ? (
+            <button type="button" className="btn btn--ghost btn--sm" onClick={clearFilters}>
+              Clear filters
+            </button>
+          ) : (
+            <Link to={PATHS.newProject} className="btn btn--ghost btn--sm">
+              Create your first project
+            </Link>
+          )}
+        </div>
+      )}
+
+      {load.status === "ready" && load.items.length < load.total && (
+        <div className="load-more">
+          {loadMoreFailed && (
+            <p className="form-error" role="alert">
+              {MESSAGES.loadMoreFailed}
+            </p>
+          )}
+          <button type="button" className="btn btn--ghost" disabled={loadingMore} onClick={() => void loadMore()}>
+            {loadingMore ? "Loading…" : "Load more"}
           </button>
         </div>
       )}
@@ -135,23 +228,37 @@ export function Projects() {
   );
 }
 
-function ProjectCard({ project }: { project: Project }) {
+/** Where each card is now, so the next results can slide from there (FLIP). */
+function cardLayout(grid: HTMLElement | null): ReturnType<typeof Flip.getState> {
+  return Flip.getState(gsap.utils.toArray<HTMLElement>("[data-flip-id]", grid));
+}
+
+
+function subtitleOf(load: Load, isFiltered: boolean): string | null {
+  if (load.status === "loading") return MESSAGES.loading;
+  if (load.status === "failed") return null;
+  const count = plural(load.total, "project", "projects");
+  return isFiltered ? `${count} found` : `${count} in your library`;
+}
+
+/** The next page without the projects already shown: one changed in between moves up to the first page. */
+function appendNew(shown: ProjectSummary[], next: ProjectSummary[]): ProjectSummary[] {
+  const ids = new Set(shown.map((project) => project.id));
+  return [...shown, ...next.filter((project) => !ids.has(project.id))];
+}
+
+function ProjectCard({ project }: { project: ProjectSummary }) {
   return (
-    <Link to={`/app/projects/${project.id}`} className="project-card" data-flip-id={project.id} data-enter>
+    <Link to={projectPath(project.id)} className="project-card" data-flip-id={project.id}>
       <div className="project-card__thumb surface-dark">
-        <Waveform
-          bars={THUMB_BARS}
-          ranges={toRanges(sceneRanges(project.clips), project.durationSec, THUMB_BARS)}
-          seed={seedFrom(project.id)}
-        />
-        <span className="project-card__duration">{formatTime(project.durationSec)}</span>
+        <Waveform bars={THUMB_BARS} seed={seedFrom(project.id)} />
       </div>
       <div className="project-card__body">
         <h2 className="project-card__title">{project.title}</h2>
         <div className="project-card__meta">
-          <span>{plural(project.clips.length, "clip", "clips")}</span>
+          <span>{plural(project.clip_count, "clip", "clips")}</span>
           <span aria-hidden="true">·</span>
-          <span>{formatDate(project.updatedAt)}</span>
+          <span>{formatDate(project.updated_at)}</span>
           <StatusBadge status={project.status} />
         </div>
       </div>
