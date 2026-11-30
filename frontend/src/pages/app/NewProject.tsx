@@ -49,7 +49,8 @@ export function NewProject() {
   const sourceRef = useRef<HTMLDivElement>(null);
   const [source, setSource] = useState<VideoSource | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
-  const [range, setRange] = useState<ImportRange>({}); // empty = the whole video
+  // Empty = the whole video; null = the typed times aren't a valid range yet.
+  const [range, setRange] = useState<ImportRange | null>({});
   const [language, setLanguage] = useState<Language>(DEFAULT_LANGUAGE);
   const [materials, setMaterials] = useState<File[]>([]);
   const [description, setDescription] = useState("");
@@ -69,13 +70,13 @@ export function NewProject() {
     setRange({}); // a new video starts with all of it selected
   }
 
-  async function submit(data: ProjectCreate, video: VideoSource) {
+  async function submit(data: ProjectCreate, video: VideoSource, importRange: ImportRange) {
     setSubmitting(true);
     setSubmitError(null);
     try {
       const project = await createProject(data);
       // The import runs outside this page, so it goes on while the project's video page shows it.
-      startIngestion(project.id, ingestionSourceOf(video), toTimecodes(range));
+      startIngestion(project.id, ingestionSourceOf(video), toTimecodes(importRange));
       navigate(projectVideoPath(project.id));
     } catch (error) {
       setSubmitError(createProjectErrorMessage(error));
@@ -89,6 +90,11 @@ export function NewProject() {
     const form = event.currentTarget;
     if (!source) {
       setSourceError(SOURCE_MISSING);
+      shake(sourceRef.current);
+      return;
+    }
+    if (range === null) {
+      // The range field already says what is wrong.
       shake(sourceRef.current);
       return;
     }
@@ -130,6 +136,7 @@ export function NewProject() {
         caption_style: captions?.style ?? null,
       },
       source,
+      range,
     );
   });
 
@@ -151,7 +158,7 @@ export function NewProject() {
       <form ref={formRef} className="form" noValidate onSubmit={handleSubmit} onInput={clearCustomValidity}>
         <FormSection id="video" title="Video" description="Upload a long recording or paste a link to it.">
           <VideoSourceField ref={sourceRef} onChange={changeSource} error={sourceError} onError={setSourceError} />
-          {source && <VideoRangeField source={source} value={range} onChange={setRange} />}
+          {source && <VideoRangeField source={source} value={range ?? {}} onChange={setRange} />}
         </FormSection>
 
         <FormSection id="details" title="Details">

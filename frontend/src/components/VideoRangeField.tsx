@@ -17,7 +17,8 @@ const UNREADABLE_HINT = "This browser can't read the video's length. Type the ti
 interface VideoRangeFieldProps {
   source: VideoSource;
   value: ImportRange; // empty = the whole video
-  onChange: (range: ImportRange) => void;
+  /** null while the typed times aren't a valid range: nothing can be imported until they are fixed. */
+  onChange: (range: ImportRange | null) => void;
 }
 
 /** Which part of the video to import: a trim over the file's frames, or typed times when the length is unknown. */
@@ -50,7 +51,7 @@ export function VideoRangeField({ source, value, onChange }: VideoRangeFieldProp
 interface FileRangePickerProps {
   file: File;
   value: ImportRange;
-  onChange: (range: ImportRange) => void;
+  onChange: (range: ImportRange | null) => void;
 }
 
 /** Like a trim: drag the handles or type the times. */
@@ -208,24 +209,55 @@ function TimeInput({ label, value, onCommit }: TimeInputProps) {
 
 interface FreeRangeFieldsProps {
   value: ImportRange;
-  onChange: (range: ImportRange) => void;
+  onChange: (range: ImportRange | null) => void;
   hint: string;
 }
 
-/** Start and end typed freely, both optional, for a video whose length the browser doesn't know. */
+interface RangeTexts {
+  start: string;
+  end: string;
+}
+
+/** Start and end typed freely, both optional, for a video whose length the browser doesn't know.
+ *  What is typed stays as typed; only a valid range reaches onChange, null otherwise. */
 function FreeRangeFields({ value, onChange, hint }: FreeRangeFieldsProps) {
   const id = useId();
   const labelId = `${id}-label`;
-  const [error, setError] = useState<string | null>(null);
+  const [texts, setTexts] = useState<RangeTexts>(() => ({ start: clockOrEmpty(value.start), end: clockOrEmpty(value.end) }));
+  // The message shows once the user leaves a field or presses Enter, not while "1:0" is still being typed.
+  const [touched, setTouched] = useState(false);
+  const result = readRange(texts);
+  const error = touched && typeof result === "string" ? result : null;
 
-  function commit(next: ImportRange) {
-    if (next.start !== undefined && next.end !== undefined && next.start >= next.end) {
-      setError(RANGE_MESSAGES.order);
-      return;
-    }
-    setError(null);
-    onChange(next);
+  function change(bound: keyof RangeTexts, text: string) {
+    const next = { ...texts, [bound]: text };
+    setTexts(next);
+    const range = readRange(next);
+    onChange(typeof range === "string" ? null : range);
   }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Enter") return;
+    event.preventDefault(); // don't submit the form
+    setTouched(true);
+  }
+
+  const boundInput = (bound: keyof RangeTexts, label: string, placeholder: string) => (
+    <label className="range-field__time">
+      <span className="sr-only">{label}</span>
+      <input
+        className="input"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={placeholder}
+        value={texts[bound]}
+        aria-invalid={error ? true : undefined}
+        onChange={(event) => change(bound, event.target.value)}
+        onBlur={() => setTouched(true)}
+        onKeyDown={handleKeyDown}
+      />
+    </label>
+  );
 
   return (
     <div className="field range-field">
@@ -233,21 +265,9 @@ function FreeRangeFields({ value, onChange, hint }: FreeRangeFieldsProps) {
         {LABEL}
       </p>
       <div className="range-field__times" role="group" aria-labelledby={labelId}>
-        <OptionalTimeInput
-          label="Start"
-          placeholder="Beginning"
-          value={value.start}
-          onCommit={(start) => commit({ ...value, start })}
-          onInvalid={() => setError(RANGE_MESSAGES.timecode)}
-        />
+        {boundInput("start", "Start", "Beginning")}
         <span className="range-field__length">to</span>
-        <OptionalTimeInput
-          label="End"
-          placeholder="End of video"
-          value={value.end}
-          onCommit={(end) => commit({ ...value, end })}
-          onInvalid={() => setError(RANGE_MESSAGES.timecode)}
-        />
+        {boundInput("end", "End", "End of video")}
       </div>
       {error ? (
         <p className="form-error" role="alert">
@@ -260,52 +280,21 @@ function FreeRangeFields({ value, onChange, hint }: FreeRangeFieldsProps) {
   );
 }
 
-interface OptionalTimeInputProps {
-  label: string;
-  placeholder: string;
-  value: number | undefined; // undefined = that edge of the video
-  onCommit: (seconds: number | undefined) => void;
-  onInvalid: () => void;
+function clockOrEmpty(seconds: number | undefined): string {
+  return seconds === undefined ? "" : formatClock(seconds);
 }
 
-/** Like TimeInput, but an empty field is allowed (the edge of the video) and a wrong time stays to be fixed. */
-function OptionalTimeInput({ label, placeholder, value, onCommit, onInvalid }: OptionalTimeInputProps) {
-  const [draft, setDraft] = useState<string | null>(null); // null = not editing: shows `value`
+/** Seconds; undefined for an empty field (that edge of the video); null when the text isn't a time. */
+function parseBound(text: string): number | undefined | null {
+  const trimmed = text.trim();
+  return trimmed ? parseClock(trimmed) : undefined;
+}
 
-  function commit() {
-    if (draft === null) return;
-    const text = draft.trim();
-    const seconds = text ? parseClock(text) : undefined;
-    if (seconds === null) {
-      onInvalid();
-      return;
-    }
-    setDraft(null);
-    onCommit(seconds);
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Enter") {
-      event.preventDefault(); // don't submit the form
-      commit();
-    } else if (event.key === "Escape") {
-      setDraft(null);
-    }
-  }
-
-  return (
-    <label className="range-field__time">
-      <span className="sr-only">{label}</span>
-      <input
-        className="input"
-        autoComplete="off"
-        spellCheck={false}
-        placeholder={placeholder}
-        value={draft ?? (value === undefined ? "" : formatClock(value))}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={handleKeyDown}
-      />
-    </label>
-  );
+/** The typed range, or the message saying what is wrong with it (the backend's rule: start before end). */
+function readRange(texts: RangeTexts): ImportRange | string {
+  const start = parseBound(texts.start);
+  const end = parseBound(texts.end);
+  if (start === null || end === null) return RANGE_MESSAGES.timecode;
+  if (start !== undefined && end !== undefined && start >= end) return RANGE_MESSAGES.order;
+  return { start, end };
 }

@@ -143,8 +143,10 @@ function VideoView({ project, job: loadedJob, metadata, onReload }: VideoViewPro
   }
 
   // Resuming leaves the range out: the one chosen when the upload started is used.
+  // The running upload now owns the record; keeping it here would bring this view back once it ends.
   function resume(file: File) {
     startIngestion(project.id, { kind: "file", file });
+    setPending(null);
   }
 
   let content: ReactNode;
@@ -232,7 +234,8 @@ function viewOf(
     if (task.phase === "submitting") return { kind: "submitting" };
     if (task.phase === "failed") return { kind: "taskFailed", message: task.message };
   }
-  if (pending) return { kind: "resume", pending };
+  // An import running in this tab owns the record: a copy read when the page opened no longer counts.
+  if (pending && !task) return { kind: "resume", pending };
   if (job && ACTIVE_STATUSES.includes(job.status)) return { kind: "started", job };
   if (job?.status === "completed") return { kind: "ready", metadata };
   return { kind: "pick", failure: job?.status === "failed" ? jobErrorMessage(job) : null };
@@ -281,7 +284,8 @@ interface VideoPickerProps {
 function VideoPicker({ failure, onStart }: VideoPickerProps) {
   const [source, setSource] = useState<VideoSource | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [range, setRange] = useState<ImportRange>({}); // empty = the whole video
+  // Empty = the whole video; null = the typed times aren't a valid range yet (the field says why).
+  const [range, setRange] = useState<ImportRange | null>({});
 
   function changeSource(next: VideoSource | null) {
     setSource(next);
@@ -296,12 +300,15 @@ function VideoPicker({ failure, onStart }: VideoPickerProps) {
         </p>
       )}
       <VideoSourceField onChange={changeSource} error={error} onError={setError} />
-      {source && <VideoRangeField source={source} value={range} onChange={setRange} />}
+      {source && <VideoRangeField source={source} value={range ?? {}} onChange={setRange} />}
       <div className="form-actions">
         <button
           type="button"
           className="btn btn--primary"
-          onClick={() => (source ? onStart(source, range) : setError(MESSAGES.sourceMissing))}
+          onClick={() => {
+            if (!source) setError(MESSAGES.sourceMissing);
+            else if (range) onStart(source, range);
+          }}
         >
           Start import
         </button>
