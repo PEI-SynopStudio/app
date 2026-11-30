@@ -1,4 +1,10 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import {
+  useId,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from "react";
 
 interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
@@ -41,6 +47,33 @@ export function TextareaField({ label, hint, id, ...props }: TextareaFieldProps)
         {label}
       </label>
       <textarea id={inputId} className="input input--textarea" aria-describedby={hintId} {...props} />
+      {hint && (
+        <p id={hintId} className="field__hint">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
+interface SelectFieldProps extends SelectHTMLAttributes<HTMLSelectElement> {
+  label: string;
+  hint?: string;
+}
+
+export function SelectField({ label, hint, id, children, ...props }: SelectFieldProps) {
+  const autoId = useId();
+  const selectId = id ?? autoId;
+  const hintId = hint ? `${selectId}-hint` : undefined;
+
+  return (
+    <div className="field">
+      <label className="field__label" htmlFor={selectId}>
+        {label}
+      </label>
+      <select id={selectId} className="input" aria-describedby={hintId} {...props}>
+        {children}
+      </select>
       {hint && (
         <p id={hintId} className="field__hint">
           {hint}

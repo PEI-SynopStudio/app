@@ -63,10 +63,12 @@ Early stage: video ingestion (FR02) runs end to end on PostgreSQL, RabbitMQ and 
 - `backend/app/workers/ingestion_worker.py` — RabbitMQ worker that runs the ingestion; it never touches PostgreSQL and runs from the backend image.
 - `backend/app/auth`, `backend/app/services/users` — empty packages reserved for auth and users.
 - `backend/tests/` — pytest tests; `conftest.py` puts the backend root on `sys.path`. `in_process_dispatcher.py` and `in_memory_object_storage.py` are stand-ins for the broker and SeaweedFS in API tests. `fake_llm_provider.py` replies with scripted LLM answers, so no test needs a model or network; `data/clips/short_transcript.json` is a synthetic transcript for the clip generation tests. `data/llm/prompts/` holds the prompt files of the LLM layer tests.
-- `frontend/` — React 19 + TypeScript + Vite. Pages still use `src/data/mock.ts`, except sign-in:
+- `frontend/` — React 19 + TypeScript + Vite. Pages still use `src/data/mock.ts`, except sign-in, project creation and video import:
   - `src/lib/api.ts` — `apiFetch`: calls the backend under `/api` with the session cookie (no tokens in the browser); a 401 goes to the login page.
   - `src/lib/auth.ts`, `src/lib/paths.ts` — sign-in, sign-up, sign-out and account deletion through the backend and Keycloak; frontend paths and the `next` check.
   - `src/auth/` — route loaders (`requireUser`, `redirectIfSignedIn`), `useCurrentUser` and the session check screens.
+  - `src/lib/projects.ts` — project creation (FR01) and reading one project.
+  - Video import (FR02, T4.4): `src/lib/ingestion.ts` (client of the upload and link routes), `src/lib/videoSource.ts` (browser checks of files, links and ranges, mirroring the backend limits), `src/lib/ingestionErrors.ts` (plain-language messages for API errors and job error codes), `src/lib/chunkedUpload.ts` (resumable chunked upload; the upload ID stays in localStorage), `src/lib/uploadManager.ts` (imports keep running across pages) and `src/pages/app/ProjectVideo.tsx` (`/app/projects/:id/video`: upload progress, resume and ingestion state).
 - `traefik/` — reverse proxy (T4.36): `dynamic/tls.yml` (TLS options and certificate), `generate-dev-cert.sh` (self-signed certificate in `traefik/certs/`, kept out of git).
 - Configuration: `docker-compose.yml`, `docker-compose.override.yml` (development only: host ports on 127.0.0.1), `.env.example`, `backend/requirements.txt`, `backend/Dockerfile`, `frontend/package.json`, `frontend/.oxlintrc.json`, `frontend/tsconfig*.json`.
 - Durable media lives in SeaweedFS (`S3_BUCKET`, the `seaweedfs_data` Docker volume), encrypted at rest. `/data/media` (`MEDIA_ROOT`, the `media_data` Docker volume) only holds the files of a running job.
@@ -93,6 +95,7 @@ Frontend (in `frontend/`):
 - `npm run build` — `tsc -b` type-check + production build
 - `npm run lint` — oxlint
 - `npm run preview` — serve the production build
+- `node_modules` lives in the `frontend_node_modules` Docker volume, so the checks run in Docker: `docker compose run --rm --no-deps frontend sh -c "npm run build && npm run lint"`.
 
 ## Media processing (PyAV and yt-dlp)
 

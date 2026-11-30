@@ -61,3 +61,8 @@ export function safeNextPath(next: string | null): string {
   if (url.pathname === PATHS.login || url.pathname === PATHS.signup) return PATHS.app;
   return url.pathname + url.search + url.hash;
 }
+
+/** A project's video page: its upload or link import and the state of its ingestion. */
+export function projectVideoPath(projectId: string): string {
+  return `${PATHS.app}/projects/${projectId}/video`;
+}
