@@ -23,7 +23,7 @@ import {
   type LicenseType,
   type ProjectCreate,
 } from "../../lib/projects";
-import { startIngestion, type IngestionSource } from "../../lib/uploadManager";
+import { ingestionSourceOf, startIngestion } from "../../lib/uploadManager";
 import { clearCustomValidity, validateForm } from "../../lib/validation";
 import { toTimecodes, type ImportRange } from "../../lib/videoSource";
 
@@ -40,10 +40,6 @@ function splitSpeakers(text: string): string[] {
     .split(SPEAKER_SEPARATOR)
     .map((name) => name.trim())
     .filter(Boolean);
-}
-
-function toIngestionSource(source: VideoSource): IngestionSource {
-  return source.kind === "file" ? source : { kind: "link", url: source.link.url };
 }
 
 export function NewProject() {
@@ -79,7 +75,7 @@ export function NewProject() {
     try {
       const project = await createProject(data);
       // The import runs outside this page, so it goes on while the project's video page shows it.
-      startIngestion(project.id, toIngestionSource(video), toTimecodes(range));
+      startIngestion(project.id, ingestionSourceOf(video), toTimecodes(range));
       navigate(projectVideoPath(project.id));
     } catch (error) {
       setSubmitError(createProjectErrorMessage(error));

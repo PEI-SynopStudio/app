@@ -1578,3 +1578,26 @@
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
+
+.ingestion-status {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.ingestion-status__title {
+  font-weight: 500;
+}
+
+.ingestion-status__text {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.ingestion-status__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

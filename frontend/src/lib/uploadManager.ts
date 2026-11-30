@@ -5,6 +5,7 @@
 import { ingestionErrorMessage } from "./ingestionErrors";
 import { forgetPendingUpload, runUpload, type UploadPhase } from "./chunkedUpload";
 import { ingestUrl, type Job, type Timecodes } from "./ingestion";
+import type { VideoLink } from "./videoSource";
 
 export type IngestionSource = { kind: "file"; file: File } | { kind: "link"; url: string };
 
@@ -33,6 +34,13 @@ export function subscribeIngestions(listener: () => void): () => void {
 
 export function getIngestionTask(projectId: string): IngestionTask | null {
   return entries.get(projectId)?.task ?? null;
+}
+
+/** The picker's choice (VideoSourceField) as an import source: the file, or the checked link's URL. */
+export function ingestionSourceOf(
+  source: { kind: "file"; file: File } | { kind: "link"; link: VideoLink },
+): IngestionSource {
+  return source.kind === "file" ? source : { kind: "link", url: source.link.url };
 }
 
 /** Starts importing a project's video; does nothing while an import of that project is still running. */
