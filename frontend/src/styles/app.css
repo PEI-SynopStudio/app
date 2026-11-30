@@ -1518,3 +1518,63 @@
   font-size: 0.875rem;
   color: var(--muted);
 }
+/* ---------- Video import ---------- */
+.source__notice {
+  padding: 10px 12px;
+  font-size: 0.875rem;
+  color: var(--muted);
+  border-left: 2px solid var(--c-accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--fill);
+}
+
+.file-row__meta--truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-progress {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.upload-progress__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.upload-progress__bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--fill-strong);
+}
+
+.upload-progress__bar span {
+  display: block;
+  height: 100%;
+  background: var(--c-accent);
+  transition: width var(--dur-base) var(--ease-out);
+}
+
+.upload-progress[data-phase="reconnecting"] .upload-progress__bar span {
+  opacity: 0.4;
+}
+
+.upload-progress__status {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.upload-progress__percent {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

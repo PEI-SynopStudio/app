@@ -11,7 +11,7 @@ import { VideoSourceField, type VideoSource } from "../../components/VideoSource
 import { DEFAULT_CAPTIONS, type AspectRatio, type CaptionSettings, type Language } from "../../data/options";
 import { usePageEnter } from "../../hooks/useMotion";
 import { shake, useGSAP } from "../../lib/gsap";
-import type { TimeRange } from "../../lib/utils";
+import type { ImportRange } from "../../lib/videoSource";
 import { clearCustomValidity, validateForm } from "../../lib/validation";
 
 const MAX_DESCRIPTION = 2000;
@@ -23,7 +23,7 @@ export function NewProject() {
   const sourceRef = useRef<HTMLDivElement>(null);
   const [source, setSource] = useState<VideoSource | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
-  const [range, setRange] = useState<TimeRange | null>(null); // null = the whole video
+  const [range, setRange] = useState<ImportRange>({}); // empty = the whole video
   const [language, setLanguage] = useState<Language | null>(null);
   const [materials, setMaterials] = useState<File[]>([]);
   const [description, setDescription] = useState("");
@@ -36,7 +36,7 @@ export function NewProject() {
 
   function changeSource(next: VideoSource | null) {
     setSource(next);
-    setRange(null); // a new video starts with all of it selected
+    setRange({}); // a new video starts with all of it selected
   }
 
   const handleSubmit = contextSafe((event: FormEvent<HTMLFormElement>) => {

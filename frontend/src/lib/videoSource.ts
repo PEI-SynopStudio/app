@@ -5,7 +5,9 @@
 // URL_MAX_LENGTH); backend/app/services/video/uploads.py (_check_declared_file);
 // backend/app/services/video/sources.py (validate_source_url); backend/app/services/workflow/ingestion_pipeline.py.
 
+import type { Timecodes } from "./ingestion";
 import { readDuration } from "./media";
+import { formatClock } from "./utils";
 import { parseYouTubeId } from "./youtube";
 
 const ACCEPTED_VIDEO_EXTENSIONS: readonly string[] = ["mp4", "mov", "mkv", "webm", "avi"];
@@ -47,6 +49,7 @@ const LINK_DOMAINS: { domain: string; platform: LinkPlatform }[] = [
 export const PLATFORM_LABELS: Record<LinkPlatform, string> = { youtube: "YouTube", vimeo: "Vimeo" };
 
 export const ACCEPTED_FORMATS_LABEL = "MP4, MOV, MKV, WebM or AVI";
+export const UPLOAD_LIMITS_LABEL = `up to ${MAX_UPLOAD_BYTES / BYTES_PER_GB} GB and ${MAX_DURATION_SECONDS / SECONDS_PER_HOUR} hours`;
 
 /** The file input's accept attribute: the extensions and the MIME types above. */
 export const ACCEPT_ATTRIBUTE = [
@@ -68,6 +71,26 @@ export const LINK_MESSAGES = {
   tooLong: "This link is too long. Copy the address of the video page again.",
   domain: `Only ${Object.values(PLATFORM_LABELS).join(" and ")} links can be imported.`,
 } as const;
+
+export const RANGE_MESSAGES = {
+  timecode: "Write the times as hours:minutes:seconds, for example 1:05:30.",
+  order: "The start must come before the end.",
+  pastEnd: "The start must come before the end, and the end can't be after the end of the video.",
+} as const;
+
+/** Part of the video to import, in seconds; a bound left out is that edge of the video. */
+export interface ImportRange {
+  start?: number;
+  end?: number;
+}
+
+/** The range as the backend takes it ("MM:SS" or "HH:MM:SS"); bounds left out stay out of the request. */
+export function toTimecodes(range: ImportRange): Timecodes {
+  return {
+    start_time: range.start === undefined ? undefined : formatClock(range.start),
+    end_time: range.end === undefined ? undefined : formatClock(range.end),
+  };
+}
 
 export interface VideoLink {
   /** What is sent to the backend: the link as typed, with "https://" added when it had no scheme. */

@@ -2,30 +2,42 @@ import { useRef, useState, type ChangeEvent, type ComponentType, type DragEvent,
 import { useMotion } from "../hooks/useMotion";
 import { DURATION, gsap } from "../lib/gsap";
 import { formatBytes } from "../lib/utils";
-import { parseYouTubeId, youTubeThumbnail, youTubeWatchUrl } from "../lib/youtube";
+import {
+  ACCEPT_ATTRIBUTE,
+  ACCEPTED_FORMATS_LABEL,
+  checkVideoFile,
+  checkVideoLink,
+  PLATFORM_LABELS,
+  UPLOAD_LIMITS_LABEL,
+  type VideoLink,
+} from "../lib/videoSource";
+import { youTubeThumbnail } from "../lib/youtube";
 import { Field } from "./Field";
 import { IconFilm, IconLink, IconUpload, type IconProps } from "./Icons";
 
-export type VideoSource =
-  | { kind: "file"; file: File }
-  | { kind: "youtube"; url: string; videoId: string };
+export type VideoSource = { kind: "file"; file: File } | { kind: "link"; link: VideoLink };
 
 type Mode = VideoSource["kind"];
 
 const MODES: { value: Mode; label: string; icon: ComponentType<IconProps> }[] = [
   { value: "file", label: "Upload file", icon: IconUpload },
-  { value: "youtube", label: "YouTube link", icon: IconLink },
+  { value: "link", label: "Video link", icon: IconLink },
 ];
+
+function linkOf(url: string): VideoLink | null {
+  const result = checkVideoLink(url);
+  return typeof result === "string" ? null : result;
+}
 
 function toSource(mode: Mode, file: File | null, url: string): VideoSource | null {
   if (mode === "file") return file ? { kind: "file", file } : null;
-  const videoId = parseYouTubeId(url);
-  return videoId ? { kind: "youtube", url: youTubeWatchUrl(videoId), videoId } : null;
+  const link = linkOf(url);
+  return link ? { kind: "link", link } : null;
 }
 
 function sourceKey(source: VideoSource | null): string {
   if (!source) return "";
-  return source.kind === "file" ? `${source.file.name}:${source.file.size}` : source.videoId;
+  return source.kind === "file" ? `${source.file.name}:${source.file.size}` : source.link.url;
 }
 
 interface VideoSourceFieldProps {
@@ -35,11 +47,13 @@ interface VideoSourceFieldProps {
   ref?: Ref<HTMLDivElement>;
 }
 
-/** Video picker with two sources: a local file or a YouTube link. Keeps both, so switching tabs loses nothing. */
+/** Video picker with two sources: a local file or a link. Keeps both, so switching tabs loses nothing. */
 export function VideoSourceField({ onChange, error, onError, ref }: VideoSourceFieldProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const hasSwitched = useRef(false);
+  // Checking a file reads its length; only the latest file picked may apply its result.
+  const latestCheck = useRef(0);
   const [mode, setMode] = useState<Mode>("file");
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
@@ -77,10 +91,14 @@ export function VideoSourceField({ onChange, error, onError, ref }: VideoSourceF
     onChange(toSource(next, file, url));
   }
 
-  function pickFile(next: File | undefined) {
+  async function pickFile(next: File | undefined) {
     if (!next) return;
-    if (!next.type.startsWith("video/")) {
-      onError("The selected file is not a video. Please choose a valid video file.");
+    const check = ++latestCheck.current;
+    const problem = await checkVideoFile(next);
+    if (check !== latestCheck.current) return;
+    if (problem) {
+      onError(problem);
+      if (inputRef.current) inputRef.current.value = "";
       return;
     }
     onError(null);
@@ -89,6 +107,7 @@ export function VideoSourceField({ onChange, error, onError, ref }: VideoSourceF
   }
 
   function removeFile() {
+    latestCheck.current += 1;
     setFile(null);
     if (inputRef.current) inputRef.current.value = "";
     onChange(null);
@@ -107,12 +126,12 @@ export function VideoSourceField({ onChange, error, onError, ref }: VideoSourceF
   function handleDrop(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault();
     setIsDragging(false);
-    pickFile(event.dataTransfer.files[0]);
+    void pickFile(event.dataTransfer.files[0]);
   }
 
   function handleUrlChange(event: ChangeEvent<HTMLInputElement>) {
     const next = event.target.value;
-    const nextSource = toSource("youtube", file, next);
+    const nextSource = toSource("link", file, next);
     setUrl(next);
     onChange(nextSource);
     if (nextSource) onError(null);
@@ -120,7 +139,9 @@ export function VideoSourceField({ onChange, error, onError, ref }: VideoSourceF
 
   // Only complains once the user leaves the field, not on every keystroke.
   function handleUrlBlur() {
-    if (url.trim() && !parseYouTubeId(url)) onError("This doesn't look like a YouTube video link.");
+    if (!url.trim()) return;
+    const result = checkVideoLink(url);
+    if (typeof result === "string") onError(result);
   }
 
   function clearUrl() {
@@ -157,15 +178,15 @@ export function VideoSourceField({ onChange, error, onError, ref }: VideoSourceF
                 ref={inputRef}
                 className="sr-only"
                 type="file"
-                accept="video/*"
-                onChange={(event) => pickFile(event.target.files?.[0])}
+                accept={ACCEPT_ATTRIBUTE}
+                onChange={(event) => void pickFile(event.target.files?.[0])}
               />
               <span className="dropzone__icon">
                 <IconUpload />
               </span>
               <span className="dropzone__title">{file ? "Change video" : "Drag the video here"}</span>
               <span className="dropzone__hint">
-                or <u>choose a file</u> · MP4, MOV or WebM
+                or <u>choose a file</u> · {ACCEPTED_FORMATS_LABEL}, {UPLOAD_LIMITS_LABEL}
               </span>
             </label>
 
@@ -187,33 +208,43 @@ export function VideoSourceField({ onChange, error, onError, ref }: VideoSourceF
         ) : (
           <div className="source__body" data-source-panel>
             <Field
-              label="YouTube link"
-              name="youtubeUrl"
+              label="Video link"
+              name="videoUrl"
               inputMode="url"
               autoComplete="off"
               spellCheck={false}
-              placeholder="https://www.youtube.com/watch?v=…"
+              placeholder="https://www.youtube.com/watch?v=… or https://vimeo.com/…"
               value={url}
               onChange={handleUrlChange}
               onBlur={handleUrlBlur}
               aria-invalid={error ? true : undefined}
-              hint="Public or unlisted videos only. Make sure you're allowed to use the content."
             />
+            {/* MS3 §1.3.2: link import only for videos the creator owns or is authorised to use. */}
+            <p className="source__notice">
+              Only import videos you own or are authorised to use, such as a lecture with the lecturer's permission.
+              The video must be public or unlisted on {Object.values(PLATFORM_LABELS).join(" or ")}.
+            </p>
 
-            {source?.kind === "youtube" && (
+            {source?.kind === "link" && (
               <div className="file-row" data-file-row>
-                <img
-                  className="file-row__thumb"
-                  src={youTubeThumbnail(source.videoId)}
-                  alt=""
-                  width={64}
-                  height={36}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                />
+                {source.link.youTubeId ? (
+                  <img
+                    className="file-row__thumb"
+                    src={youTubeThumbnail(source.link.youTubeId)}
+                    alt=""
+                    width={64}
+                    height={36}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <span className="file-row__icon">
+                    <IconLink />
+                  </span>
+                )}
                 <div className="file-row__info">
-                  <p className="file-row__name">YouTube video</p>
-                  <p className="file-row__meta">youtube.com/watch?v={source.videoId}</p>
+                  <p className="file-row__name">{PLATFORM_LABELS[source.link.platform]} video</p>
+                  <p className="file-row__meta file-row__meta--truncate">{source.link.url}</p>
                 </div>
                 <button type="button" className="btn btn--ghost btn--sm" onClick={clearUrl}>
                   Remove

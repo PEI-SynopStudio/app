@@ -6,15 +6,13 @@
 
 import { ApiError, HTTP_STATUS } from "./api";
 import type { Job, JobErrorCode } from "./ingestion";
-import { FILE_MESSAGES, LINK_MESSAGES } from "./videoSource";
+import { FILE_MESSAGES, LINK_MESSAGES, RANGE_MESSAGES } from "./videoSource";
 
 export type IngestionAction = "upload" | "link";
 
 const MESSAGES = {
   licence: "Confirm the project's licence and authorship before importing a video.",
   projectMissing: "This project doesn't exist or has been removed.",
-  timeRange: "The start must come before the end, and the end can't be after the end of the video.",
-  timecode: "Write the times as hours:minutes:seconds, for example 1:05:30.",
   uploadIncomplete: "Some parts of the file didn't arrive. Resume the upload to send them.",
   uploadExpired: "This upload is no longer available. Choose the file again to start over.",
   chunkRejected: "Part of the file didn't arrive correctly. Resume the upload to send it again.",
@@ -36,8 +34,8 @@ const DETAIL_MESSAGES: { pattern: RegExp; message: string }[] = [
   { pattern: /^File rejected: \d+ bytes exceeds/, message: FILE_MESSAGES.tooLarge },
   { pattern: /^Invalid URL/, message: LINK_MESSAGES.invalid },
   { pattern: /^Source domain not allowed/, message: LINK_MESSAGES.domain },
-  { pattern: /^Invalid time range/, message: MESSAGES.timeRange },
-  { pattern: /^(Invalid timecode|Seconds must be below|Minutes must be below)/, message: MESSAGES.timecode },
+  { pattern: /^Invalid time range/, message: RANGE_MESSAGES.pastEnd },
+  { pattern: /^(Invalid timecode|Seconds must be below|Minutes must be below)/, message: RANGE_MESSAGES.timecode },
   { pattern: /^Upload incomplete/, message: MESSAGES.uploadIncomplete },
   { pattern: /^(Upload not found|Invalid upload ID)/, message: MESSAGES.uploadExpired },
   { pattern: /^Chunk (index )?\d+/, message: MESSAGES.chunkRejected },
@@ -73,9 +71,8 @@ export function ingestionErrorMessage(error: unknown, action: IngestionAction): 
   if (!(error instanceof ApiError)) return MESSAGES[action];
 
   if (typeof error.detail === "string") {
-    const detail = error.detail;
-    const known = DETAIL_MESSAGES.find(({ pattern }) => pattern.test(detail));
-    if (known) return known.message;
+    const known = detailMessage(error.detail);
+    if (known) return known;
   }
   switch (error.status) {
     case HTTP_STATUS.forbidden:
@@ -93,5 +90,12 @@ export function ingestionErrorMessage(error: unknown, action: IngestionAction): 
 
 /** Why a job failed, in plain language; the backend's own message stays in job.error_message for support. */
 export function jobErrorMessage(job: Job): string {
-  return job.error_code ? JOB_ERROR_MESSAGES[job.error_code] : JOB_ERROR_FALLBACK;
+  // The worker reports a rule the API also checks (a range past the end of a linked video, say) as
+  // invalid_source, with the API's own message.
+  const known = job.error_code === "invalid_source" && job.error_message ? detailMessage(job.error_message) : null;
+  return known ?? (job.error_code ? JOB_ERROR_MESSAGES[job.error_code] : JOB_ERROR_FALLBACK);
+}
+
+function detailMessage(detail: string): string | null {
+  return DETAIL_MESSAGES.find(({ pattern }) => pattern.test(detail))?.message ?? null;
 }
