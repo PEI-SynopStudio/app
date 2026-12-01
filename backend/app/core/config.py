@@ -1081,6 +1081,17 @@ LLM_CONFIG_FILE_ENCODING = "utf-8"  # TOML files are always UTF-8
 ERROR_LLM_PROFILE_UNKNOWN = "Unknown LLM profile {profile!r} in {path} (available: {available})."
 ERROR_LLM_PROVIDER_UNKNOWN = "Unknown LLM provider {provider!r} in profile {profile!r} (allowed: {allowed})."
 ERROR_LLM_API_KEY_MISSING = "LLM profile {profile!r} needs an API key in the environment variable {variable}."
+# Clip validation (T4.14, docs/llm-contract.md section 9).
+# A candidate whose shared seconds with an accepted clip reach this share of the shorter clip is a duplicate.
+CLIP_DUPLICATE_OVERLAP_RATIO = 0.8
+# Quoted fragments in a clip's title or rationale must appear in the clip's own words (FR15).
+QUOTE_PATTERNS = (r'"([^"]*)"', r"“([^”]*)”", r"«([^»]*)»")
+# Punctuation and spaces at both ends of a quoted fragment are ignored when it is compared with the clip text.
+QUOTE_EDGE_PUNCTUATION_PATTERN = r"^[\W_]+|[\W_]+$"
+TEXT_WHITESPACE_PATTERN = r"\s+"
+TEXT_WHITESPACE_REPLACEMENT = " "
+ERROR_CLIP_SENTENCE_UNKNOWN = "Sentence {index} does not exist: the transcript has {count} sentence(s)."
+ERROR_CLIP_TOPIC_UNKNOWN = "Clip candidate refers to topic {position}, which is not among the topics."
 
 
 @dataclass(frozen=True)
