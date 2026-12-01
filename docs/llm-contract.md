@@ -710,7 +710,7 @@ Every function below is pure apart from its LLM calls: no database, no object st
 
 Deterministic Python, no LLM. Candidates are processed in topic order, then in reply order. The first rule that fails discards the candidate with its reason.
 
-1. **Unknown sentences.** A range with a number outside `0..len(sentences)-1` → `unknown_sentence`.
+1. **Unknown sentences.** A range with a number outside `0..len(sentences)-1`, or outside the candidate's topic (`first_sentence..last_sentence` of the topic: the model only saw that topic's sentences) → `unknown_sentence`.
 2. **Normalise ranges.** Sort by `first`; merge ranges that overlap or touch (`next.first <= previous.last + 1`). Clips proposed by the AI always play in the order of the original; reordering is a human edit (FR12).
 3. **Duration** = sum over the ranges of `sentences[last].end - sentences[first].start`.
 4. **Too long.** While the duration is above `max_duration_seconds` and the clip has more than one sentence, remove the last sentence (a range left empty is removed). Still too long → `too_long`. Any removal adds the warning `duration_adjusted`.
