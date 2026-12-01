@@ -204,3 +204,51 @@ def test_a_short_clip_never_grows_into_another_topic():
     )
 
     assert [item.reason for item in result.discarded] == [DiscardReasonEnum.TOO_SHORT]
+
+
+def test_quotes_found_in_the_clip_text_are_accepted():
+    result = validate(candidate((2, 4), title="Why “SENTENCE   3.”", rationale='It says «sentence 4» and "Sentence 2".'))
+
+    assert result.discarded == []
+    assert len(result.clips) == 1
+
+
+@pytest.mark.parametrize("quote", ['"Sentence 7"', "“Sentence 7”", "«Sentence 7»"])
+def test_a_quote_that_is_not_in_the_clip_text_is_discarded_as_fabricated(quote):
+    result = validate(candidate((2, 4), rationale=f"It says {quote}."))
+
+    assert [item.reason for item in result.discarded] == [DiscardReasonEnum.FABRICATED_QUOTE]
+    assert result.clips == []
+
+
+def test_a_fabricated_quote_in_the_title_is_discarded():
+    result = validate(candidate((2, 4), title="«Sentence 9»"))
+
+    assert [item.reason for item in result.discarded] == [DiscardReasonEnum.FABRICATED_QUOTE]
+
+
+def test_punctuation_inside_a_quote_must_match_the_speech():
+    result = validate(candidate((2, 4), rationale='It says "Sentence 3 Sentence 4".'))
+
+    assert [item.reason for item in result.discarded] == [DiscardReasonEnum.FABRICATED_QUOTE]
+
+
+def test_a_quote_from_a_sentence_cut_to_fit_the_maximum_is_fabricated():
+    result = validate(
+        candidate((0, 5), rationale='It ends with "Sentence 5".'),
+        options=ClipOptions(min_duration_seconds=5, max_duration_seconds=20),
+    )
+
+    assert [item.reason for item in result.discarded] == [DiscardReasonEnum.FABRICATED_QUOTE]
+
+
+def test_quotes_are_checked_against_the_accented_transcript_text():
+    document = TranscriptDocument.model_validate_json(SHORT_TRANSCRIPT.read_bytes())
+    items = build_sentences(document)
+
+    result = validate_candidates(
+        [candidate((3, 7), title="«A inflação foi mais baixa»")], items, [topic(0, 0, len(items) - 1, items)], OPTIONS
+    )
+
+    assert result.discarded == []
+    assert len(result.clips) == 1

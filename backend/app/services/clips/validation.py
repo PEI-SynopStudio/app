@@ -1,9 +1,15 @@
+import re
 from typing import Dict, List, Optional, Sequence, Union
 
 from app.core.config import (
     ERROR_CLIP_SENTENCE_UNKNOWN,
     ERROR_CLIP_TOPIC_UNKNOWN,
     FIRST_POSITION,
+    QUOTE_EDGE_PUNCTUATION_PATTERN,
+    QUOTE_PATTERNS,
+    SENTENCE_WORD_SEPARATOR,
+    TEXT_WHITESPACE_PATTERN,
+    TEXT_WHITESPACE_REPLACEMENT,
     TRANSCRIPT_TIME_DECIMALS,
     ClipWarningEnum,
     DiscardReasonEnum,
@@ -19,6 +25,10 @@ from app.schemas.clips import (
     Topic,
     ValidationResult,
 )
+
+_QUOTES = tuple(re.compile(pattern) for pattern in QUOTE_PATTERNS)
+_QUOTE_EDGES = re.compile(QUOTE_EDGE_PUNCTUATION_PATTERN)
+_WHITESPACE = re.compile(TEXT_WHITESPACE_PATTERN)
 
 
 # Turns the LLM's clip candidates into clips with exact source intervals, or discards them with a reason.
@@ -91,6 +101,8 @@ def _check(
         return DiscardReasonEnum.TOO_LONG
     if duration < options.min_duration_seconds:
         return DiscardReasonEnum.TOO_SHORT
+    if not _quotes_found(candidate, _text(fitted, sentences)):
+        return DiscardReasonEnum.FABRICATED_QUOTE
     warnings: List[ClipWarningEnum] = []
     if fitted != ranges:
         warnings.append(ClipWarningEnum.DURATION_ADJUSTED)
@@ -171,6 +183,29 @@ def _widened(
 
 def _sentence_count(ranges: Sequence[SentenceRange]) -> int:
     return sum(item.last - item.first + 1 for item in ranges)
+
+
+def _text(ranges: Sequence[SentenceRange], sentences: Sequence[Sentence]) -> str:
+    """The words the clip plays, in play order."""
+    return SENTENCE_WORD_SEPARATOR.join(
+        sentences[index].text for item in ranges for index in range(item.first, item.last + 1)
+    )
+
+
+def _quotes_found(candidate: ClipCandidate, text: str) -> bool:
+    """True when every quoted fragment of the title and the rationale is in the clip's own words (FR15)."""
+    spoken = _normalise_text(text)
+    return all(
+        _QUOTE_EDGES.sub("", _normalise_text(fragment)) in spoken
+        for source in (candidate.title, candidate.rationale)
+        for pattern in _QUOTES
+        for fragment in pattern.findall(source)
+    )
+
+
+def _normalise_text(text: str) -> str:
+    """Lower case, with every run of whitespace turned into one space."""
+    return _WHITESPACE.sub(TEXT_WHITESPACE_REPLACEMENT, text).lower()
 
 
 def _duration(ranges: Sequence[SentenceRange], sentences: Sequence[Sentence]) -> float:
