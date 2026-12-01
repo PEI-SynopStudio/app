@@ -2,6 +2,7 @@ import re
 from typing import Dict, List, Optional, Sequence, Union
 
 from app.core.config import (
+    CLIP_DUPLICATE_OVERLAP_RATIO,
     ERROR_CLIP_SENTENCE_UNKNOWN,
     ERROR_CLIP_TOPIC_UNKNOWN,
     FIRST_POSITION,
@@ -50,6 +51,8 @@ def validate_candidates(
     discarded: List[DiscardedCandidate] = []
     for candidate in sorted(candidates, key=lambda item: item.topic_position):
         outcome = _check(candidate, sentences, _topic_of(candidate, by_position), options)
+        if isinstance(outcome, ClipProposal) and _is_duplicate(outcome, clips):
+            outcome = DiscardReasonEnum.DUPLICATE
         if isinstance(outcome, DiscardReasonEnum):
             discarded.append(
                 DiscardedCandidate(topic_position=candidate.topic_position, ranges=list(candidate.ranges), reason=outcome)
@@ -211,3 +214,18 @@ def _normalise_text(text: str) -> str:
 def _duration(ranges: Sequence[SentenceRange], sentences: Sequence[Sentence]) -> float:
     """Seconds the clip plays: the pauses between its ranges are not part of it."""
     return round(sum(sentences[item.last].end - sentences[item.first].start for item in ranges), TRANSCRIPT_TIME_DECIMALS)
+
+
+def _is_duplicate(clip: ClipProposal, accepted: Sequence[ClipProposal]) -> bool:
+    """True when the clip shares at least CLIP_DUPLICATE_OVERLAP_RATIO of the shorter clip with an accepted one."""
+    return any(_overlap_ratio(clip, other) >= CLIP_DUPLICATE_OVERLAP_RATIO for other in accepted)
+
+
+def _overlap_ratio(clip: ClipProposal, other: ClipProposal) -> float:
+    """Seconds both clips play, divided by the duration of the shorter one."""
+    shared = sum(
+        max(0.0, min(mine.end, theirs.end) - max(mine.start, theirs.start))
+        for mine in clip.intervals
+        for theirs in other.intervals
+    )
+    return round(shared, TRANSCRIPT_TIME_DECIMALS) / min(clip.duration_seconds, other.duration_seconds)

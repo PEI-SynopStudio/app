@@ -252,3 +252,49 @@ def test_quotes_are_checked_against_the_accented_transcript_text():
 
     assert result.discarded == []
     assert len(result.clips) == 1
+
+
+def test_a_candidate_that_mostly_repeats_an_accepted_clip_is_discarded_as_duplicate():
+    result = validate(candidate((0, 8)), candidate((1, 9)))  # 39 of 44 s shared: 0.89
+
+    assert [(item.ranges, item.reason) for item in result.discarded] == [
+        ([SentenceRange(first=1, last=9)], DiscardReasonEnum.DUPLICATE)
+    ]
+    assert first_sentences(result) == [[0]]
+
+
+def test_candidates_below_the_overlap_threshold_are_both_kept():
+    result = validate(candidate((2, 6)), candidate((3, 7)))  # 19 of 24 s shared: 0.79
+
+    assert result.discarded == []
+    assert first_sentences(result) == [[2], [3]]
+
+
+def test_an_overlap_exactly_at_the_threshold_is_a_duplicate():
+    result = validate(
+        candidate((0, 0), (2, 2), (4, 4), (6, 6), (8, 8)),
+        candidate((0, 0), (2, 2), (4, 4), (6, 6), (9, 9)),  # 16 of 20 s shared: 0.8
+    )
+
+    assert [item.reason for item in result.discarded] == [DiscardReasonEnum.DUPLICATE]
+
+
+def test_a_clip_inside_a_longer_accepted_clip_is_a_duplicate():
+    result = validate(candidate((0, 9)), candidate((3, 4)))  # the shorter clip is fully shared
+
+    assert [item.reason for item in result.discarded] == [DiscardReasonEnum.DUPLICATE]
+    assert ranges_of(result.clips[0]) == [(0, 9)]
+
+
+def test_the_first_candidate_of_the_reply_is_the_one_kept():
+    result = validate(candidate((1, 9)), candidate((0, 8)))
+
+    assert ranges_of(result.clips[0]) == [(1, 9)]
+    assert result.discarded[0].ranges == [SentenceRange(first=0, last=8)]
+
+
+def test_a_candidate_discarded_for_a_fabricated_quote_does_not_block_the_same_clip():
+    result = validate(candidate((2, 4), rationale='It says "Sentence 9".'), candidate((2, 4)))
+
+    assert [item.reason for item in result.discarded] == [DiscardReasonEnum.FABRICATED_QUOTE]
+    assert first_sentences(result) == [[2]]
