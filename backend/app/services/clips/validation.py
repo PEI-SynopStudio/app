@@ -1,0 +1,129 @@
+from typing import Dict, List, Sequence, Union
+
+from app.core.config import (
+    ERROR_CLIP_SENTENCE_UNKNOWN,
+    ERROR_CLIP_TOPIC_UNKNOWN,
+    FIRST_POSITION,
+    TRANSCRIPT_TIME_DECIMALS,
+    ClipWarningEnum,
+    DiscardReasonEnum,
+)
+from app.schemas.clips import (
+    ClipCandidate,
+    ClipOptions,
+    ClipProposal,
+    DiscardedCandidate,
+    Sentence,
+    SentenceRange,
+    SourceInterval,
+    Topic,
+    ValidationResult,
+)
+
+
+# Turns the LLM's clip candidates into clips with exact source intervals, or discards them with a reason.
+# Source: docs/llm-contract.md section 9 (FR11, FR15, NFR Accuracy).
+def validate_candidates(
+    candidates: Sequence[ClipCandidate],
+    sentences: Sequence[Sentence],
+    topics: Sequence[Topic],
+    options: ClipOptions,
+) -> ValidationResult:
+    """Deterministic, no LLM. Candidates are checked in topic order, then in reply order, and the first rule that
+    fails discards the candidate with its reason and the ranges the model gave.
+
+    Accepted clips start and end on sentence boundaries and get their position in the order of their start.
+    Raises ValueError when a candidate refers to a topic that is not in topics.
+    """
+    by_position = {topic.position: topic for topic in topics}
+    clips: List[ClipProposal] = []
+    discarded: List[DiscardedCandidate] = []
+    for candidate in sorted(candidates, key=lambda item: item.topic_position):
+        outcome = _check(candidate, sentences, _topic_of(candidate, by_position), options)
+        if isinstance(outcome, DiscardReasonEnum):
+            discarded.append(
+                DiscardedCandidate(topic_position=candidate.topic_position, ranges=list(candidate.ranges), reason=outcome)
+            )
+        else:
+            clips.append(outcome)
+    ordered = sorted(clips, key=lambda clip: clip.intervals[0].start)
+    return ValidationResult(
+        clips=[clip.model_copy(update={"position": position}) for position, clip in enumerate(ordered, FIRST_POSITION)],
+        discarded=discarded,
+    )
+
+
+# One SourceInterval per sentence range, in the given order, with the exact times of its first and last word.
+# Source: docs/llm-contract.md section 9, rule 8 (FR11); reused by the clip editor (T4.19).
+def build_intervals(ranges: Sequence[SentenceRange], sentences: Sequence[Sentence]) -> List[SourceInterval]:
+    """No padding and no reordering: a clip plays its intervals in list order, and reordering is a human edit (FR12).
+
+    Raises ValueError when a range refers to a sentence that does not exist.
+    """
+    intervals: List[SourceInterval] = []
+    for item in ranges:
+        if item.last >= len(sentences):
+            raise ValueError(ERROR_CLIP_SENTENCE_UNKNOWN.format(index=item.last, count=len(sentences)))
+        first, last = sentences[item.first], sentences[item.last]
+        intervals.append(
+            SourceInterval(
+                first_sentence=item.first,
+                last_sentence=item.last,
+                first_word=first.first_word,
+                last_word=last.last_word,
+                start=first.start,
+                end=last.end,
+            )
+        )
+    return intervals
+
+
+def _check(
+    candidate: ClipCandidate, sentences: Sequence[Sentence], topic: Topic, options: ClipOptions
+) -> Union[ClipProposal, DiscardReasonEnum]:
+    """The clip a candidate becomes, or the reason of the first rule it fails."""
+    if _has_unknown_sentence(candidate.ranges, sentences, topic):
+        return DiscardReasonEnum.UNKNOWN_SENTENCE
+    ranges = _normalise(candidate.ranges)
+    warnings: List[ClipWarningEnum] = []
+    if len(ranges) > 1:
+        warnings.append(ClipWarningEnum.CONTEXT_LOSS)
+    return ClipProposal(
+        position=FIRST_POSITION,  # set once every clip is known
+        topic_position=candidate.topic_position,
+        title=candidate.title,
+        rationale=candidate.rationale,
+        intervals=build_intervals(ranges, sentences),
+        duration_seconds=_duration(ranges, sentences),
+        warnings=warnings,
+    )
+
+
+def _topic_of(candidate: ClipCandidate, topics: Dict[int, Topic]) -> Topic:
+    """The topic the candidate was proposed for; propose_candidates always sets a known one."""
+    topic = topics.get(candidate.topic_position)
+    if topic is None:
+        raise ValueError(ERROR_CLIP_TOPIC_UNKNOWN.format(position=candidate.topic_position))
+    return topic
+
+
+def _has_unknown_sentence(ranges: Sequence[SentenceRange], sentences: Sequence[Sentence], topic: Topic) -> bool:
+    """True when a range leaves the transcript or the candidate's topic: the model only saw that topic's sentences."""
+    last = min(len(sentences) - 1, topic.last_sentence)
+    return any(item.first < topic.first_sentence or item.last > last for item in ranges)
+
+
+def _normalise(ranges: Sequence[SentenceRange]) -> List[SentenceRange]:
+    """Sorted by first sentence, with ranges that overlap or touch joined: AI clips play in the original order."""
+    joined: List[SentenceRange] = []
+    for item in sorted(ranges, key=lambda current: current.first):
+        if joined and item.first <= joined[-1].last + 1:
+            joined[-1] = SentenceRange(first=joined[-1].first, last=max(joined[-1].last, item.last))
+        else:
+            joined.append(item)
+    return joined
+
+
+def _duration(ranges: Sequence[SentenceRange], sentences: Sequence[Sentence]) -> float:
+    """Seconds the clip plays: the pauses between its ranges are not part of it."""
+    return round(sum(sentences[item.last].end - sentences[item.first].start for item in ranges), TRANSCRIPT_TIME_DECIMALS)
