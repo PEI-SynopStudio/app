@@ -1,4 +1,4 @@
-from typing import Dict, List, Sequence, Union
+from typing import Dict, List, Optional, Sequence, Union
 
 from app.core.config import (
     ERROR_CLIP_SENTENCE_UNKNOWN,
@@ -85,16 +85,24 @@ def _check(
     if _has_unknown_sentence(candidate.ranges, sentences, topic):
         return DiscardReasonEnum.UNKNOWN_SENTENCE
     ranges = _normalise(candidate.ranges)
+    fitted = _lengthen(_shorten(ranges, sentences, options), sentences, topic, options)
+    duration = _duration(fitted, sentences)
+    if duration > options.max_duration_seconds:
+        return DiscardReasonEnum.TOO_LONG
+    if duration < options.min_duration_seconds:
+        return DiscardReasonEnum.TOO_SHORT
     warnings: List[ClipWarningEnum] = []
-    if len(ranges) > 1:
+    if fitted != ranges:
+        warnings.append(ClipWarningEnum.DURATION_ADJUSTED)
+    if len(fitted) > 1:
         warnings.append(ClipWarningEnum.CONTEXT_LOSS)
     return ClipProposal(
         position=FIRST_POSITION,  # set once every clip is known
         topic_position=candidate.topic_position,
         title=candidate.title,
         rationale=candidate.rationale,
-        intervals=build_intervals(ranges, sentences),
-        duration_seconds=_duration(ranges, sentences),
+        intervals=build_intervals(fitted, sentences),
+        duration_seconds=duration,
         warnings=warnings,
     )
 
@@ -122,6 +130,47 @@ def _normalise(ranges: Sequence[SentenceRange]) -> List[SentenceRange]:
         else:
             joined.append(item)
     return joined
+
+
+def _shorten(ranges: List[SentenceRange], sentences: Sequence[Sentence], options: ClipOptions) -> List[SentenceRange]:
+    """Removes the last sentence while the clip is above the maximum and has more than one; empty ranges go."""
+    shortened = list(ranges)
+    while _duration(shortened, sentences) > options.max_duration_seconds and _sentence_count(shortened) > 1:
+        last = shortened.pop()
+        if last.last > last.first:
+            shortened.append(SentenceRange(first=last.first, last=last.last - 1))
+    return shortened
+
+
+def _lengthen(
+    ranges: List[SentenceRange], sentences: Sequence[Sentence], topic: Topic, options: ClipOptions
+) -> List[SentenceRange]:
+    """Adds whole sentences while the clip is below the minimum and one more still fits."""
+    lengthened = ranges
+    while _duration(lengthened, sentences) < options.min_duration_seconds:
+        widened = _widened(lengthened, sentences, topic, options)
+        if widened is None:
+            break
+        lengthened = widened
+    return lengthened
+
+
+def _widened(
+    ranges: List[SentenceRange], sentences: Sequence[Sentence], topic: Topic, options: ClipOptions
+) -> Optional[List[SentenceRange]]:
+    """The clip with the sentence after its end, or else the one before its start, when that sentence is in the
+    topic and the clip stays within the maximum; None when neither fits."""
+    first, last = ranges[0], ranges[-1]
+    choices: List[List[SentenceRange]] = []
+    if last.last < topic.last_sentence:
+        choices.append(ranges[:-1] + [SentenceRange(first=last.first, last=last.last + 1)])
+    if first.first > topic.first_sentence:
+        choices.append([SentenceRange(first=first.first - 1, last=first.last)] + ranges[1:])
+    return next((choice for choice in choices if _duration(choice, sentences) <= options.max_duration_seconds), None)
+
+
+def _sentence_count(ranges: Sequence[SentenceRange]) -> int:
+    return sum(item.last - item.first + 1 for item in ranges)
 
 
 def _duration(ranges: Sequence[SentenceRange], sentences: Sequence[Sentence]) -> float:

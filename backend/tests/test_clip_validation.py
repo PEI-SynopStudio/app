@@ -142,3 +142,65 @@ def test_no_candidates_give_an_empty_result():
     result = validate()
 
     assert (result.clips, result.discarded) == ([], [])
+
+
+def ranges_of(clip):
+    return [(item.first_sentence, item.last_sentence) for item in clip.intervals]
+
+
+def test_a_long_clip_loses_its_last_sentences_until_it_fits():
+    result = validate(candidate((0, 5)), options=ClipOptions(min_duration_seconds=5, max_duration_seconds=20))
+
+    clip = result.clips[0]
+    assert ranges_of(clip) == [(0, 3)]
+    assert clip.duration_seconds == 19.0
+    assert clip.warnings == [ClipWarningEnum.DURATION_ADJUSTED]
+
+
+def test_a_cut_that_removes_a_whole_range_also_removes_the_context_loss_warning():
+    result = validate(candidate((0, 2), (6, 6)), options=ClipOptions(min_duration_seconds=5, max_duration_seconds=15))
+
+    clip = result.clips[0]
+    assert ranges_of(clip) == [(0, 2)]
+    assert clip.warnings == [ClipWarningEnum.DURATION_ADJUSTED]
+
+
+def test_a_single_sentence_above_the_maximum_is_discarded_as_too_long():
+    items = [Sentence(index=0, first_word=0, last_word=9, start=0.0, end=12.0, text="A long sentence.")]
+
+    result = validate_candidates(
+        [candidate((0, 0))], items, [topic(0, 0, 0, items)], ClipOptions(min_duration_seconds=5, max_duration_seconds=10)
+    )
+
+    assert [item.reason for item in result.discarded] == [DiscardReasonEnum.TOO_LONG]
+
+
+def test_a_short_clip_gains_the_sentences_after_it():
+    result = validate(candidate((2, 2)), options=ClipOptions(min_duration_seconds=10, max_duration_seconds=20))
+
+    clip = result.clips[0]
+    assert ranges_of(clip) == [(2, 4)]
+    assert clip.duration_seconds == 14.0
+    assert clip.warnings == [ClipWarningEnum.DURATION_ADJUSTED]
+
+
+def test_a_short_clip_at_the_end_of_its_topic_gains_the_sentences_before_it():
+    result = validate(candidate((9, 9)), options=ClipOptions(min_duration_seconds=10, max_duration_seconds=20))
+
+    assert ranges_of(result.clips[0]) == [(7, 9)]
+
+
+def test_a_short_clip_never_grows_above_the_maximum():
+    result = validate(candidate((2, 2)), options=ClipOptions(min_duration_seconds=10, max_duration_seconds=12))
+
+    assert [item.reason for item in result.discarded] == [DiscardReasonEnum.TOO_SHORT]
+
+
+def test_a_short_clip_never_grows_into_another_topic():
+    topics = [topic(0, 0, 1, SENTENCES), topic(1, 2, 19, SENTENCES)]
+
+    result = validate_candidates(
+        [candidate((0, 0))], SENTENCES, topics, ClipOptions(min_duration_seconds=15, max_duration_seconds=30)
+    )
+
+    assert [item.reason for item in result.discarded] == [DiscardReasonEnum.TOO_SHORT]
