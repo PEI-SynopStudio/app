@@ -343,6 +343,20 @@
   gap: 20px;
 }
 
+.toolbar__filter {
+  width: min(240px, 100%);
+}
+
+.toolbar__filter .input {
+  height: 40px;
+}
+
+.load-more {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
 /* Sem transform no hover: o Flip é dono do transform destes cartões */
 .project-card {
   display: grid;
@@ -406,8 +420,9 @@
   color: var(--fg);
 }
 
-.project-card__meta .badge--archived {
-  color: var(--muted);
+.project-card__meta .badge--ingestion_failed,
+.project-card__meta .badge--transcription_failed {
+  color: var(--c-accent);
 }
 
 /* ---------- Novo projeto ---------- */
@@ -876,6 +891,39 @@
 
 .detail-header__meta .badge {
   color: var(--fg);
+}
+
+.detail-header__meta .badge--ingestion_failed,
+.detail-header__meta .badge--transcription_failed {
+  color: var(--c-accent);
+}
+
+.detail-section {
+  display: grid;
+  gap: 12px;
+}
+
+.detail-section__title {
+  font-size: 1rem;
+}
+
+.project-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px 24px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.project-facts dt {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.project-facts dd {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
 }
 
 .detail {

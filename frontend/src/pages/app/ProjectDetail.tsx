@@ -1,211 +1,342 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ClipPlayer } from "../../components/ClipPlayer";
 import { ConfirmDialog } from "../../components/Dialog";
 import { IconArrowLeft, IconTrash } from "../../components/Icons";
 import { StatusBadge } from "../../components/StatusBadge";
-import { clipLength, getProject, type Clip, type Project, type ProjectStatus } from "../../data/mock";
-import { captionStyleLabel, languageLabel, type AspectRatio } from "../../data/options";
-import { cueAt, getTranscripts } from "../../data/transcripts";
+import { captionStyleLabel, languageLabel } from "../../data/options";
 import { usePageEnter } from "../../hooks/useMotion";
-import { usePlayback } from "../../hooks/usePlayback";
-import { formatDate, formatTime, plural } from "../../lib/utils";
+import { useProjectIngestion } from "../../hooks/useProjectIngestion";
+import { ApiError, HTTP_STATUS } from "../../lib/api";
+import { forgetPendingUpload, readPendingUpload } from "../../lib/chunkedUpload";
+import { readIngestion, type IngestionOverview, type Job, type JobStatus } from "../../lib/ingestion";
+import { jobErrorMessage } from "../../lib/ingestionErrors";
+import { PATHS, projectVideoPath } from "../../lib/paths";
+import {
+  deleteProject,
+  deleteProjectErrorMessage,
+  fetchProject,
+  licenseTypeLabel,
+  type Project,
+} from "../../lib/projects";
+import { cancelIngestion, type IngestionTask } from "../../lib/uploadManager";
+import { formatDate, formatTime } from "../../lib/utils";
 
-// Vertical clips get narrow cards, landscape ones wide cards.
-const CARD_MIN: Record<AspectRatio, string> = {
-  "9:16": "200px",
-  "4:5": "220px",
-  "1:1": "240px",
-  "16:9": "300px",
-};
+// A job the server is still on: the import has started.
+const ACTIVE_STATUSES: readonly JobStatus[] = ["pending", "queued", "processing"];
+// The recording date has no time: read at local midnight, so it never shows as the day before.
+const LOCAL_MIDNIGHT = "T00:00:00";
+const SPEAKER_SEPARATOR = ", ";
+const PERCENT = 100;
 
+const MESSAGES = {
+  loading: "Loading the project…",
+  missing: "This project does not exist or has been removed.",
+  loadFailed: "The project couldn't be loaded. Check your connection and try again.",
+  noClips: "Clips show up here once the video has been processed.",
+} as const;
+
+const VIDEO = {
+  uploading: "Uploading the video",
+  submitting: "Starting the import…",
+  notStarted: "The import didn't start",
+  interrupted: "The upload was interrupted",
+  interruptedText: "Choose the same file again on the video page to continue from where it stopped.",
+  importing: "Importing the video",
+  waiting: "Waiting for the server to pick it up…",
+  ready: "Video ready",
+  failed: "The import failed",
+  cancelled: "The import was cancelled",
+  none: "No video yet",
+  noneText: "Add the long recording this project's clips are cut from.",
+} as const;
+
+const VIDEO_ACTIONS = {
+  follow: "Follow the import",
+  resume: "Resume the upload",
+  open: "Open the video page",
+  choose: "Choose a video",
+} as const;
+
+type Load =
+  | { status: "loading" }
+  | { status: "missing" }
+  | { status: "failed" }
+  | { status: "ready"; project: Project; overview: IngestionOverview | null };
+
+interface VideoState {
+  title: string;
+  text: string | null;
+  action: string;
+}
+
+/** A project: its settings, its FR01 metadata, where its video stands and its clips. */
 export function ProjectDetail() {
-  const { projectId } = useParams();
-  const project = getProject(projectId);
-  if (!project) return <ProjectMissing />;
-  return <ProjectView key={project.id} project={project} />;
-}
+  const { projectId = "" } = useParams();
+  const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [version, setVersion] = useState(0);
 
-function ProjectMissing() {
-  return (
-    <div className="page">
-      <div className="empty">
-        <p>This project does not exist or has been removed.</p>
-        <Link to="/app" className="btn btn--ghost btn--sm">
-          Back to Projects
-        </Link>
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([fetchProject(projectId), readIngestion(projectId)]).then(
+      ([project, overview]) => {
+        if (!cancelled) setLoad({ status: "ready", project, overview });
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        // 422: the address holds something that isn't a project ID.
+        const missing =
+          error instanceof ApiError &&
+          (error.status === HTTP_STATUS.notFound || error.status === HTTP_STATUS.unprocessable);
+        setLoad({ status: missing ? "missing" : "failed" });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, version]);
+
+  if (load.status === "loading") {
+    return (
+      <div className="page" aria-busy="true">
+        <p className="field__hint">{MESSAGES.loading}</p>
       </div>
-    </div>
-  );
+    );
+  }
+  if (load.status !== "ready") {
+    return (
+      <div className="page">
+        <div className="empty">
+          <p>{load.status === "missing" ? MESSAGES.missing : MESSAGES.loadFailed}</p>
+          {load.status === "failed" ? (
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => setVersion((current) => current + 1)}
+            >
+              Try again
+            </button>
+          ) : (
+            <Link to={PATHS.app} className="btn btn--ghost btn--sm">
+              Back to Projects
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  }
+  return <ProjectView key={load.project.id} project={load.project} overview={load.overview} />;
 }
 
-function ProjectView({ project }: { project: Project }) {
+interface ProjectViewProps {
+  project: Project;
+  overview: IngestionOverview | null;
+}
+
+function ProjectView({ project, overview }: ProjectViewProps) {
   const navigate = useNavigate();
   const pageRef = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState<ProjectStatus>(project.status);
-  const [playingId, setPlayingId] = useState<string | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const { analyzed } = project;
-  const isPartial = analyzed.start > 0 || analyzed.end < project.durationSec;
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const duration = overview?.metadata?.duration_seconds ?? null;
 
   usePageEnter(pageRef);
 
-  function deleteProject() {
-    // TODO(api): DELETE /projects/:id — removes the video, supporting files, transcripts and clips.
-    navigate("/app");
+  // Delete the project with its video, documents, transcripts and clips; the backend refuses (409) while a job runs.
+  // Source: US34; MS3 §1.4.3.
+  async function remove() {
+    if (deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteProject(project.id);
+    } catch (error) {
+      // Already gone (deleted in another tab, say): what the user asked for is done.
+      const gone = error instanceof ApiError && error.status === HTTP_STATUS.notFound;
+      if (!gone) {
+        setDeleteError(deleteProjectErrorMessage(error));
+        setDeleting(false);
+        setConfirming(false);
+        return;
+      }
+    }
+    // An upload of this project, running in this tab or kept to resume after a reload, has nowhere to go now.
+    cancelIngestion(project.id);
+    forgetPendingUpload(project.id);
+    navigate(PATHS.app, { replace: true });
   }
 
   return (
     <div className="page" ref={pageRef}>
       <header className="detail-header" data-enter>
-        <Link to="/app" className="back-link">
+        <Link to={PATHS.app} className="back-link">
           <IconArrowLeft /> Projects
         </Link>
         <div className="detail-header__row">
           <div>
             <h1 className="page-title">{project.title}</h1>
             <div className="detail-header__meta">
-              <StatusBadge status={status} />
-              <span>{formatTime(project.durationSec)}</span>
-              {isPartial && (
+              <StatusBadge status={project.status} />
+              {duration !== null && (
                 <>
+                  <span>{formatTime(duration)}</span>
                   <span aria-hidden="true">·</span>
-                  <span>
-                    AI range {formatTime(analyzed.start)}–{formatTime(analyzed.end)}
-                  </span>
                 </>
               )}
-              <span aria-hidden="true">·</span>
-              <span>{project.format}</span>
+              <span>{project.aspect_ratio}</span>
               <span aria-hidden="true">·</span>
               <span>Language: {languageLabel(project.language)}</span>
               <span aria-hidden="true">·</span>
-              <span>{project.captions ? `Subtitles: ${captionStyleLabel(project.captions.style)}` : "No subtitles"}</span>
+              <span>
+                {project.caption_style ? `Subtitles: ${captionStyleLabel(project.caption_style)}` : "No subtitles"}
+              </span>
               <span aria-hidden="true">·</span>
-              <span>Created on {formatDate(project.createdAt)}</span>
+              <span>Created on {formatDate(project.created_at)}</span>
             </div>
           </div>
           <div className="header-actions">
             <button
               type="button"
-              className="btn btn--ghost"
-              onClick={() => setStatus((current) => (current === "archived" ? "draft" : "archived"))}
+              className="btn btn--danger-ghost"
+              disabled={deleting}
+              onClick={() => setConfirming(true)}
             >
-              {status === "archived" ? "Restore" : "Archive"}
-            </button>
-            <button type="button" className="btn btn--danger-ghost" onClick={() => setIsDeleting(true)}>
               <IconTrash /> Delete
             </button>
           </div>
         </div>
         {project.description && <p className="page-subtitle">{project.description}</p>}
+        {deleteError && (
+          <p className="form-error" role="alert">
+            {deleteError}
+          </p>
+        )}
       </header>
 
-      <section className="clips" aria-labelledby="clips-title">
-        <div className="clips__header" data-enter>
-          <h2 className="clips__title" id="clips-title">
-            Generated clips
-          </h2>
-          <span className="clips__count">{plural(project.clips.length, "clip", "clips")}</span>
-        </div>
+      <section className="detail-section" aria-labelledby="video-title" data-enter>
+        <h2 className="detail-section__title" id="video-title">
+          Video
+        </h2>
+        <VideoPanel projectId={project.id} overview={overview} />
+      </section>
 
-        {project.clips.length === 0 ? (
-          <div className="empty" data-enter>
-            <p>Clips show up here once the video has been processed.</p>
+      <section className="detail-section" aria-labelledby="rights-title" data-enter>
+        <h2 className="detail-section__title" id="rights-title">
+          Authorship and licence
+        </h2>
+        <dl className="project-facts">
+          <div>
+            <dt>Author</dt>
+            <dd>{project.author}</dd>
           </div>
-        ) : (
-          <ol className="clip-grid" style={{ "--card-min": CARD_MIN[project.format] } as CSSProperties}>
-            {project.clips.map((clip, index) => (
-              <li key={clip.id} data-enter>
-                <ClipCard
-                  project={project}
-                  clip={clip}
-                  number={index + 1}
-                  isCurrent={playingId === clip.id}
-                  onPlay={() => setPlayingId(clip.id)}
-                />
-              </li>
-            ))}
-          </ol>
-        )}
+          <div>
+            <dt>Speakers</dt>
+            <dd>{project.speakers.join(SPEAKER_SEPARATOR)}</dd>
+          </div>
+          <div>
+            <dt>Recording date</dt>
+            <dd>{formatDate(project.recording_date + LOCAL_MIDNIGHT)}</dd>
+          </div>
+          <div>
+            <dt>Licence</dt>
+            <dd>{licenseTypeLabel(project.license_type)}</dd>
+          </div>
+          <div>
+            <dt>Copyright notice</dt>
+            <dd>{project.copyright_notice}</dd>
+          </div>
+        </dl>
+      </section>
+
+      {/* TODO(api): GET /projects/{id}/clips, with each clip's AI-generated label (FR16). */}
+      <section className="detail-section" aria-labelledby="clips-title" data-enter>
+        <h2 className="detail-section__title" id="clips-title">
+          Generated clips
+        </h2>
+        <div className="empty">
+          <p>{MESSAGES.noClips}</p>
+        </div>
       </section>
 
       <ConfirmDialog
-        open={isDeleting}
-        onClose={() => setIsDeleting(false)}
-        onConfirm={deleteProject}
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => void remove()}
         title="Delete this project?"
         description={
           <>
             <p>
-              <strong>{project.title}</strong> and its {plural(project.clips.length, "clip", "clips")} will be
-              permanently deleted, along with the uploaded video, supporting files and transcripts.
+              <strong>{project.title}</strong> will be permanently deleted, along with its video, supporting files,
+              transcripts and clips.
             </p>
             <p>This can't be undone.</p>
           </>
         }
-        confirmLabel="Delete project"
+        confirmLabel={deleting ? "Deleting…" : "Delete project"}
       />
     </div>
   );
 }
 
-interface ClipCardProps {
-  project: Project;
-  clip: Clip;
-  number: number;
-  isCurrent: boolean; // the last clip someone pressed play on
-  onPlay: () => void;
+interface VideoPanelProps {
+  projectId: string;
+  overview: IngestionOverview | null;
 }
 
-function ClipCard({ project, clip, number, isCurrent, onPlay }: ClipCardProps) {
-  const length = clipLength(clip);
-  const playback = usePlayback(0, length);
-  const language = clip.subtitleLanguage ?? project.language;
-  const subtitles = useMemo(() => getTranscripts(clip, language).subtitles, [clip, language]);
-  const cue = project.captions ? cueAt(subtitles, playback.time) : undefined;
-  const { isPlaying, pause } = playback;
-
-  // Only one clip plays at a time: starting another one pauses this one.
-  useEffect(() => {
-    if (!isCurrent) pause();
-  }, [isCurrent]);
-
-  function toggle() {
-    if (!isPlaying) onPlay();
-    playback.toggle();
-  }
+/** Where the project's video stands; the video page is where it is imported, resumed or replaced (FR02). */
+function VideoPanel({ projectId, overview }: VideoPanelProps) {
+  const task = useProjectIngestion(projectId);
+  // Read once, like the video page: that page is where an interrupted upload is resumed or discarded.
+  const [hasPending] = useState(() => readPendingUpload(projectId) !== null);
+  const video = videoStateOf(task, hasPending, overview);
 
   return (
-    <article className="clip-card">
-      <ClipPlayer
-        variant="card"
-        format={project.format}
-        elapsed={playback.time}
-        length={length}
-        isPlaying={isPlaying}
-        onToggle={toggle}
-        caption={cue && project.captions ? { text: cue.text, variant: project.captions.style } : null}
-      />
-      <div className="clip-card__body">
-        <span className="clip-card__index">Clip {String(number).padStart(2, "0")}</span>
-        <h3 className="clip-card__title">
-          <Link to={`/app/projects/${project.id}/clips/${clip.id}`} className="clip-card__link">
-            {clip.title}
-          </Link>
-        </h3>
-        <p className="clip-card__meta">
-          <span>{formatTime(length)}</span>
-          <span aria-hidden="true">·</span>
-          <span>{plural(clip.scenes.length, "scene", "scenes")}</span>
-          {language !== project.language && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{languageLabel(language)}</span>
-            </>
-          )}
-        </p>
+    <div className="ingestion-status">
+      <div>
+        <p className="ingestion-status__title">{video.title}</p>
+        {video.text && <p className="ingestion-status__text">{video.text}</p>}
       </div>
-    </article>
+      <div className="ingestion-status__actions">
+        <Link to={projectVideoPath(projectId)} className="btn btn--ghost btn--sm">
+          {video.action}
+        </Link>
+      </div>
+    </div>
   );
+}
+
+function videoStateOf(task: IngestionTask | null, hasPending: boolean, overview: IngestionOverview | null): VideoState {
+  if (task) {
+    if ("fileName" in task) {
+      const percent = task.totalBytes > 0 ? Math.floor((task.sentBytes / task.totalBytes) * PERCENT) : 0;
+      return { title: VIDEO.uploading, text: `${task.fileName} · ${percent}%`, action: VIDEO_ACTIONS.follow };
+    }
+    if (task.phase === "submitting") return { title: VIDEO.submitting, text: null, action: VIDEO_ACTIONS.follow };
+    if (task.phase === "failed") return { title: VIDEO.notStarted, text: task.message, action: VIDEO_ACTIONS.open };
+  }
+  // An import running in this tab owns the record: a copy read when the page opened no longer counts.
+  if (hasPending && !task) {
+    return { title: VIDEO.interrupted, text: VIDEO.interruptedText, action: VIDEO_ACTIONS.resume };
+  }
+
+  const job = newest(task?.phase === "started" ? task.job : null, overview?.job ?? null);
+  if (!job) return { title: VIDEO.none, text: VIDEO.noneText, action: VIDEO_ACTIONS.choose };
+  if (ACTIVE_STATUSES.includes(job.status)) {
+    const text = job.status === "processing" && job.message ? job.message : VIDEO.waiting;
+    return { title: VIDEO.importing, text, action: VIDEO_ACTIONS.follow };
+  }
+  if (job.status === "completed") {
+    const duration = overview?.metadata?.duration_seconds ?? null;
+    return { title: VIDEO.ready, text: duration === null ? null : formatTime(duration), action: VIDEO_ACTIONS.open };
+  }
+  if (job.status === "failed") {
+    return { title: VIDEO.failed, text: jobErrorMessage(job), action: VIDEO_ACTIONS.choose };
+  }
+  return { title: VIDEO.cancelled, text: null, action: VIDEO_ACTIONS.choose };
+}
+
+/** The job updated last: the one this tab started, or the one read from the server. */
+function newest(a: Job | null, b: Job | null): Job | null {
+  if (!a || !b) return a ?? b;
+  return Date.parse(a.updated_at) >= Date.parse(b.updated_at) ? a : b;
 }

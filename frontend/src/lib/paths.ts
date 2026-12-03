@@ -6,6 +6,7 @@ export const PATHS = {
   login: "/login",
   signup: "/signup",
   app: "/app",
+  newProject: "/app/new",
   settings: "/app/settings",
 } as const;
 
@@ -62,7 +63,12 @@ export function safeNextPath(next: string | null): string {
   return url.pathname + url.search + url.hash;
 }
 
+/** A project's page: its settings, its licence metadata, where its video stands and its clips. */
+export function projectPath(projectId: string): string {
+  return `${PATHS.app}/projects/${projectId}`;
+}
+
 /** A project's video page: its upload or link import and the state of its ingestion. */
 export function projectVideoPath(projectId: string): string {
-  return `${PATHS.app}/projects/${projectId}/video`;
+  return `${projectPath(projectId)}/video`;
 }

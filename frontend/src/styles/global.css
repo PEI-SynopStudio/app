@@ -517,14 +517,19 @@ ul {
   background: currentColor;
 }
 
-.badge--draft::before {
+/* No video yet, or the server is working on it. */
+.badge--draft::before,
+.badge--ingesting::before,
+.badge--transcribing::before {
   background: var(--c-accent);
 }
 
-.badge--archived {
-  color: var(--muted);
+/* The video couldn't be imported or transcribed: the project needs the user. */
+.badge--ingestion_failed,
+.badge--transcription_failed {
+  border-color: var(--c-accent);
+  color: var(--c-accent);
 }
-
 /* ---------- Logo ---------- */
 .logo {
   display: inline-flex;
