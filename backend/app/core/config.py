@@ -1102,6 +1102,19 @@ TEXT_WHITESPACE_PATTERN = r"\s+"
 TEXT_WHITESPACE_REPLACEMENT = " "
 ERROR_CLIP_SENTENCE_UNKNOWN = "Sentence {index} does not exist: the transcript has {count} sentence(s)."
 ERROR_CLIP_TOPIC_UNKNOWN = "Clip candidate refers to topic {position}, which is not among the topics."
+# Clip ranking (T4.15, docs/llm-contract.md section 10).
+# Weight of each LLM rating in a clip's score: relevance before engagement (FR10).
+CLIP_SCORE_WEIGHTS = {
+    ScoreCriterionEnum.COMPLETENESS: 0.30,
+    ScoreCriterionEnum.RIGOUR: 0.30,
+    ScoreCriterionEnum.STANDALONE: 0.25,
+    ScoreCriterionEnum.TOPIC_MATCH: 0.15,
+}
+# The best ranked clips kept; the rest are discarded as below_rank.
+CLIP_MAX_PROPOSALS = 10
+CLIP_SCORE_DECIMALS = 3
+ERROR_CLIP_RATING_UNKNOWN = "Clip rating refers to clip {position}, which is not among the clips."
+ERROR_CLIP_RATING_DUPLICATE = "Clip {position} has more than one rating."
 
 
 @dataclass(frozen=True)
