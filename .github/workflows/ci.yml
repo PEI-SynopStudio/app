@@ -18,6 +18,9 @@ jobs:
         run: docker compose build
 
       - name: Subir a stack
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: docker compose up -d
 
       - name: Health check
