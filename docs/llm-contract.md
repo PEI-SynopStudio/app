@@ -726,8 +726,8 @@ Deterministic Python, no LLM. Candidates are processed in topic order, then in r
 Controlled by `CLIP_RANKING_ENABLED` (env, default `false` until T4.15 is merged). Without it, `rank_clips(clips, None, options)` returns the clips in video order with `score = None`, and the `ranking_clips` step is skipped.
 
 - `rate_clips` (Murilo) sends the validated clips to the `clip_rating` prompt in batches of `CLIP_RATING_BATCH_SIZE` (8), numbered from 0 within each batch, and asks for a 1–5 rating for each criterion of `ScoreCriterionEnum`: `completeness`, `rigour`, `standalone` (understandable out of context), `topic_match`. `topic_match` is only asked when `options.topic` is set. It maps the batch numbers back to `clip_position`.
-- `rank_clips` (David): `score = Σ w_c × (rating_c − RATING_MIN) / (RATING_MAX − RATING_MIN)` over the rated criteria, with `CLIP_SCORE_WEIGHTS` renormalised to sum 1 over those criteria. Defaults: completeness 0.30, rigour 0.30, standalone 0.25, topic_match 0.15.
-- Sort by score (descending), then by time in the video. Clips without a rating go after the rated ones, in video order. Keep the first `CLIP_MAX_PROPOSALS` (10); the rest are discarded with `below_rank`. `position` is renumbered from 0.
+- `rank_clips` (David): `score = Σ w_c × (rating_c − RATING_MIN) / (RATING_MAX − RATING_MIN)` over the rated criteria, with `CLIP_SCORE_WEIGHTS` renormalised to sum 1 over those criteria. Defaults: completeness 0.30, rigour 0.30, standalone 0.25, topic_match 0.15. `topic_match` counts only when `options.topic` is set, even if the model rates it. A clip with no rating for a counted criterion has no score.
+- Sort by score (descending), then by time in the video. Clips without a rating go after the rated ones, in video order. Keep the first `CLIP_MAX_PROPOSALS` (10); the rest are discarded with `below_rank`. `position` is renumbered from 0. Without ratings no clip is discarded. A rating for a clip that does not exist, or a second rating for the same clip, raises `ValueError`: `rate_clips` maps every rating to one clip.
 
 ## 11. The clip proposal job (T4.16)
 
