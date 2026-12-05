@@ -1,9 +1,11 @@
 import { createSearchParams, Link, useSearchParams } from "react-router";
+import { IconGoogle } from "../components/Icons";
 import { AuthLayout } from "../layouts/AuthLayout";
-import { loginErrorMessage, SESSION_EXPIRED_MESSAGE, signIn } from "../lib/auth";
+import { LOGIN_PROVIDERS, loginErrorMessage, SESSION_EXPIRED_MESSAGE, signIn } from "../lib/auth";
 import { isExpiredLogin, PATHS, QUERY, safeNextPath } from "../lib/paths";
 
-// Hand the sign-in to Keycloak; the backend brings the browser back to next, or here with ?error=<code>.
+// Hand the sign-in to Keycloak, or straight to Google; the backend brings the browser back to next,
+// or here with ?error=<code>.
 // Source: backend GET /auth/login and /auth/callback; MS3 §1.1.6.
 export function Login() {
   const [params] = useSearchParams();
@@ -39,6 +41,15 @@ export function Login() {
           Continue to log in
         </button>
         <p className="auth__note">You'll enter your email and password on the SynopStudio sign-in page.</p>
+        <p className="auth__divider">or</p>
+        <button
+          type="button"
+          className="btn btn--google btn--lg btn--block"
+          onClick={() => signIn(next, LOGIN_PROVIDERS.google)}
+        >
+          <IconGoogle />
+          Continue with Google
+        </button>
       </div>
     </AuthLayout>
   );

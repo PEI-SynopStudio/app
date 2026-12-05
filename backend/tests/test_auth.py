@@ -120,6 +120,19 @@ def test_reauthentication_asks_keycloak_for_the_password_again(client):
     assert query(start_login(client, reauth="true").headers["location"])["reauthenticate"] == "true"
 
 
+def test_without_a_provider_keycloak_shows_its_own_page(client):
+    assert "provider" not in query(start_login(client).headers["location"])
+
+
+@pytest.mark.parametrize("path", ["/auth/login", "/auth/register"])
+def test_choosing_google_is_passed_on_to_keycloak(client, path):
+    assert query(start_login(client, path, provider="google").headers["location"])["provider"] == "google"
+
+
+def test_an_unknown_sign_in_provider_is_refused(client):
+    assert client.get("/auth/login", params={"provider": "facebook"}).status_code == 422
+
+
 def test_keycloak_down_sends_the_browser_back_with_an_error(client, identity_provider):
     identity_provider.unavailable = True
 

@@ -16,6 +16,8 @@ services:
       - --entrypoints.websecure.http.tls=true
       # Traefik v3 stops reading a request after 60 s; a slow 8 MB upload chunk needs longer.
       - --entrypoints.websecure.transport.respondingtimeouts.readtimeout=${TRAEFIK_READ_TIMEOUT:-600s}
+      - --entrypoints.authsecure.address=:8443
+      - --entrypoints.authsecure.http.tls=true
       - --api.dashboard=false
       - --log.level=${TRAEFIK_LOG_LEVEL:-INFO}
     ports:
@@ -237,6 +239,8 @@ services:
       KC_HEALTH_ENABLED: "true"
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-pei-dev-client-secret}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://localhost}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     labels:
       - traefik.enable=true
       # Only the paths browsers need (sign-in, sign-up, account page and their files), as Keycloak's reverse proxy

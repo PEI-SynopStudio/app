@@ -8,7 +8,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from app.core.config import KEYCLOAK_ADMIN_API_SCOPE, AgeGroup, LoginErrorCode
+from app.core.config import KEYCLOAK_ADMIN_API_SCOPE, AgeGroup, LoginErrorCode, LoginProvider
 from app.services.auth.identity_provider import (
     IdentityProviderError,
     LoginRejectedError,
@@ -122,6 +122,7 @@ def test_the_sign_in_page_gets_state_nonce_and_a_pkce_challenge(provider, login)
     assert (params["state"], params["nonce"], params["redirect_uri"]) == (login.state, login.nonce, REDIRECT_URI)
     assert (params["code_challenge"], params["code_challenge_method"]) == (code_challenge(login.code_verifier), "S256")
     assert "prompt" not in params
+    assert "kc_idp_hint" not in params
     assert login.code_verifier not in url
 
 
@@ -129,6 +130,26 @@ def test_registration_and_reauthentication_ask_keycloak_for_their_pages(provider
     assert query(provider.authorization_url(login, register=True))["prompt"] == "create"
     reauth = query(provider.authorization_url(login, reauthenticate=True))
     assert (reauth["prompt"], reauth["max_age"]) == ("login", "0")
+
+
+def test_a_chosen_provider_skips_the_keycloak_page(provider, login):
+    params = query(provider.authorization_url(login, provider=LoginProvider.GOOGLE))
+
+    assert params["kc_idp_hint"] == "google"
+    assert "prompt" not in params
+
+
+def test_signing_up_with_google_goes_to_google_not_to_the_registration_form(provider, login):
+    params = query(provider.authorization_url(login, register=True, provider=LoginProvider.GOOGLE))
+
+    assert params["kc_idp_hint"] == "google"
+    assert "prompt" not in params
+
+
+def test_reauthentication_with_google_still_forces_a_new_sign_in(provider, login):
+    params = query(provider.authorization_url(login, reauthenticate=True, provider=LoginProvider.GOOGLE))
+
+    assert (params["kc_idp_hint"], params["prompt"], params["max_age"]) == ("google", "login", "0")
 
 
 def test_the_pkce_verifier_has_a_valid_length(login):

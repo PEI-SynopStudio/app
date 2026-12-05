@@ -13,6 +13,7 @@ from app.core.config import (
     PKCE_VERIFIER_BYTES,
     AgeGroup,
     LoginErrorCode,
+    LoginProvider,
 )
 
 
@@ -61,8 +62,18 @@ class IdentityProvider(ABC):
     """Accounts and sign-in live in the identity provider; KeycloakIdentityProvider implements it."""
 
     @abstractmethod
-    def authorization_url(self, login: LoginRequest, *, register: bool = False, reauthenticate: bool = False) -> str:
-        """Where to send the browser; register opens the sign-up page, reauthenticate always asks for the password."""
+    def authorization_url(
+        self,
+        login: LoginRequest,
+        *,
+        register: bool = False,
+        reauthenticate: bool = False,
+        provider: Optional[LoginProvider] = None,
+    ) -> str:
+        """Where to send the browser; register opens the sign-up page, reauthenticate always asks for the password.
+
+        provider goes straight to that external sign-in (e.g. Google) instead of the identity provider's own page.
+        """
 
     @abstractmethod
     def complete_login(self, code: str, login: LoginRequest) -> IdentityClaims:
