@@ -1,7 +1,15 @@
 import pytest
 
-from app.core.config import CLIP_MAX_PROPOSALS, CLIP_SCORE_WEIGHTS, ScoreCriterionEnum
-from app.schemas.clips import ClipOptions, ClipProposal, ClipRating, SourceInterval, ValidationResult
+from app.core.config import CLIP_MAX_PROPOSALS, CLIP_SCORE_WEIGHTS, DiscardReasonEnum, ScoreCriterionEnum
+from app.schemas.clips import (
+    ClipOptions,
+    ClipProposal,
+    ClipRating,
+    DiscardedCandidate,
+    SentenceRange,
+    SourceInterval,
+    ValidationResult,
+)
 from app.services.clips.ranking import rank_clips
 
 OPTIONS = ClipOptions()
@@ -155,3 +163,50 @@ def test_an_empty_list_of_ratings_keeps_the_video_order_without_scores():
 
     assert titles(result) == ["Clip 1", "Clip 0"]
     assert scores(result) == [None, None]
+
+
+def test_only_the_best_ranked_clips_are_kept():
+    clips = [clip(i, i) for i in range(CLIP_MAX_PROPOSALS + 2)]
+    ratings = [rating(0, 1, 1, 1), rating(1, 2, 2, 2)] + [rating(i, 5, 5, 5) for i in range(2, CLIP_MAX_PROPOSALS + 2)]
+
+    result = rank_clips(clips, ratings, OPTIONS)
+
+    assert titles(result) == [f"Clip {i}" for i in range(2, CLIP_MAX_PROPOSALS + 2)]
+    assert [item.position for item in result.clips] == list(range(CLIP_MAX_PROPOSALS))
+    assert [item.ranges for item in result.discarded] == [[SentenceRange(first=1, last=1)], [SentenceRange(first=0, last=0)]]
+    assert {item.reason for item in result.discarded} == {DiscardReasonEnum.BELOW_RANK}
+
+
+def test_a_clip_below_the_rank_keeps_its_topic_and_the_sentence_ranges_it_plays():
+    clips = [clip(i, i + 2) for i in range(CLIP_MAX_PROPOSALS)] + [clip(CLIP_MAX_PROPOSALS, 0, 30, topic_position=1)]
+    ratings = [rating(i, 5, 5, 5) for i in range(CLIP_MAX_PROPOSALS)] + [rating(CLIP_MAX_PROPOSALS, 1, 1, 1)]
+
+    result = rank_clips(clips, ratings, OPTIONS)
+
+    assert result.discarded == [
+        DiscardedCandidate(
+            topic_position=1,
+            ranges=[SentenceRange(first=0, last=0), SentenceRange(first=30, last=30)],
+            reason=DiscardReasonEnum.BELOW_RANK,
+        )
+    ]
+
+
+def test_clips_without_a_rating_are_the_first_to_be_left_out():
+    clips = [clip(i, i) for i in range(CLIP_MAX_PROPOSALS + 1)]
+    ratings = [rating(i, 1, 1, 1) for i in range(1, CLIP_MAX_PROPOSALS + 1)]
+
+    result = rank_clips(clips, ratings, OPTIONS)
+
+    assert "Clip 0" not in titles(result)
+    assert [item.ranges for item in result.discarded] == [[SentenceRange(first=0, last=0)]]
+
+
+def test_a_rating_for_a_clip_that_does_not_exist_is_rejected():
+    with pytest.raises(ValueError, match="clip 3"):
+        rank_clips([clip(0, 1)], [rating(3, 4, 4, 4)], OPTIONS)
+
+
+def test_two_ratings_for_the_same_clip_are_rejected():
+    with pytest.raises(ValueError, match="Clip 0"):
+        rank_clips([clip(0, 1)], [rating(0, 4, 4, 4), rating(0, 2, 2, 2)], OPTIONS)
