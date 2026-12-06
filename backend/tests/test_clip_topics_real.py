@@ -13,9 +13,7 @@ from app.services.llm.factory import get_llm_provider, get_llm_settings
 TEST_LLM_PROFILE = os.environ.get("TEST_LLM_PROFILE")
 TEST_LLM_TRANSCRIPT = os.environ.get("TEST_LLM_TRANSCRIPT")
 CLIPS_DATA = Path(__file__).parent / "data" / "clips"
-TRANSCRIPTS = [CLIPS_DATA / "short_transcript.json", CLIPS_DATA / "lecture_transcript.json"] + (
-    [Path(TEST_LLM_TRANSCRIPT)] if TEST_LLM_TRANSCRIPT else []
-)
+TRANSCRIPTS = [CLIPS_DATA / "short_transcript.json"] + ([Path(TEST_LLM_TRANSCRIPT)] if TEST_LLM_TRANSCRIPT else [])
 
 pytestmark = [
     pytest.mark.llm,
@@ -40,8 +38,6 @@ def timecode(seconds):
 
 @pytest.mark.parametrize("path", TRANSCRIPTS, ids=lambda path: path.name)
 def test_real_model_splits_the_transcript_into_topics_that_cover_it(client, path):
-    if not path.is_file():
-        pytest.skip(f"{path} does not exist")
     document = TranscriptDocument.model_validate_json(path.read_bytes())
     sentences = build_sentences(document)
 
