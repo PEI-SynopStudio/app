@@ -231,6 +231,7 @@ ERROR_CUT_FAILED = "Failed to cut the requested time range: {details}"
 ERROR_INTERNAL = "Unexpected error during ingestion; see the worker logs."
 LOG_INGESTION_FAILED = "Ingestion failed for project %s"
 LOG_UPLOAD_DISCARD_FAILED = "Could not discard the rejected upload of project %s"
+LOG_INGESTION_CANCELLED = "Ingestion job %s cancelled; its working files were removed"
 
 # --- Job dispatch and events ---
 MEDIA_INGESTED_EVENT = "media.ingested"

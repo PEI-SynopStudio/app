@@ -1,9 +1,10 @@
 import shutil
+import threading
 import uuid
 
 import pytest
 
-from app.core.config import JobStatusEnum
+from app.core.config import JobStatusEnum, JobStepProcessingEnum
 from app.schemas.job import IngestionParams, JobRequestMessage
 from app.services.storage.local import LocalStorage
 from app.services.video.ingestion import download_youtube_video, inspect_media
@@ -47,3 +48,19 @@ def test_pipeline_ingests_youtube_time_range(tmp_path):
 
     assert final.status == JobStatusEnum.COMPLETED, final.error_message
     assert final.output["source"] == SAMPLE_URL
+
+
+def test_cancelling_stops_a_youtube_download(tmp_path):
+    """The whole video, so yt-dlp reports progress: the first report stops the download (needs network)."""
+    storage = LocalStorage(tmp_path / "media")
+    request = JobRequestMessage(job_id=uuid.uuid4(), project_id=uuid.uuid4(), parameters=IngestionParams(source_url=SAMPLE_URL))
+    cancelled = threading.Event()
+
+    def emit(event):
+        if event.step == JobStepProcessingEnum.DOWNLOADING_MEDIA:
+            cancelled.set()
+
+    final = run_ingestion(storage, InMemoryObjectStorage(), request, emit, cancelled)
+
+    assert final is None
+    assert not storage.project_dir(str(request.project_id)).exists()

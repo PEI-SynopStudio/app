@@ -1,6 +1,7 @@
 import logging
 import math
 import os
+import threading
 import time
 from pathlib import Path, PurePosixPath
 from typing import Callable, Optional, Tuple
@@ -17,6 +18,7 @@ from app.core.config import (
     ERROR_STORAGE_UNAVAILABLE,
     JSON_DUMP_MODE,
     KEYFRAMES_FILE,
+    LOG_INGESTION_CANCELLED,
     LOG_INGESTION_FAILED,
     LOG_UPLOAD_DISCARD_FAILED,
     PROGRESS_MAX,
@@ -32,7 +34,7 @@ from app.core.config import (
     SourceType,
     get_settings,
 )
-from app.core.exceptions import MediaProcessingError, MediaRejectedError
+from app.core.exceptions import JobCancelledError, MediaProcessingError, MediaRejectedError
 from app.schemas.job import JobRequestMessage, JobUpdateEventSchema
 from app.services.storage.local import LocalStorage
 from app.services.storage.object_storage import ObjectStorage, ObjectStorageError
@@ -62,19 +64,29 @@ EventEmitter = Callable[[JobUpdateEventSchema], None]
 
 
 # Run FR02 steps 2–6 in order and report each step as an event; any failure ends in a failed event.
-# Source: MS2 FR02 – Steps 2 to 6; architecture §4 step 2.
+# Source: MS2 FR02 – Steps 2 to 6; architecture §4 step 2; T4.5 (cancel the running ingestion).
 def run_ingestion(
-    storage: LocalStorage, object_storage: ObjectStorage, request: JobRequestMessage, emit: EventEmitter
-) -> JobUpdateEventSchema:
+    storage: LocalStorage,
+    object_storage: ObjectStorage,
+    request: JobRequestMessage,
+    emit: EventEmitter,
+    cancelled: Optional[threading.Event] = None,
+) -> Optional[JobUpdateEventSchema]:
     """Blocking: call it from a worker, never from an endpoint. Returns the final event.
 
     Business-rule rejections and processing errors end in a failed event, which is returned.
     Unexpected errors emit a failed event as well, then are re-raised so the worker logs them.
     The project and its licence (FR01) are checked before the job exists: workers have no database access.
     The working files are removed before the final event, so nothing of the job stays outside the encrypted storage.
+    Once `cancelled` is set, the job stops at its next step or progress report, removes its files as a failed job
+    does and returns None without a final event: the API has cancelled it already.
     """
     project_id = str(request.project_id)
     staged_key: Optional[str] = None  # known once the name of the staged file has been checked
+
+    def check_cancelled() -> None:
+        if cancelled is not None and cancelled.is_set():
+            raise JobCancelledError()
 
     def publish(**fields) -> JobUpdateEventSchema:
         event = JobUpdateEventSchema(job_id=request.job_id, attempt=request.attempt, **fields)
@@ -82,20 +94,35 @@ def run_ingestion(
         return event
 
     def advance(step: JobStepProcessingEnum) -> ProgressCallback:
-        """Announce a step and return the callback that reports the progress inside it."""
-        publish(status=JobStatusEnum.PROCESSING, step=step, step_progress=PROGRESS_MIN)
-        return _throttled(lambda percent: publish(status=JobStatusEnum.PROCESSING, step=step, step_progress=percent))
+        """Announce a step and return the callback that reports the progress inside it.
 
-    def fail(code: JobErrorCodeEnum, message: str) -> JobUpdateEventSchema:
+        The callback checks the cancellation on every call, before the throttle: the media loops call it for every
+        frame, so a cancelled job stops within a frame instead of at the next reported update.
+        """
+        check_cancelled()
+        publish(status=JobStatusEnum.PROCESSING, step=step, step_progress=PROGRESS_MIN)
+        report = _throttled(lambda percent: publish(status=JobStatusEnum.PROCESSING, step=step, step_progress=percent))
+
+        def forward(percent: float) -> None:
+            check_cancelled()
+            report(percent)
+
+        return forward
+
+    def clean_up() -> None:
         storage.delete_project(project_id)
         if staged_key is not None:
             _discard_upload(object_storage, request, project_id, staged_key)
+
+    def fail(code: JobErrorCodeEnum, message: str) -> JobUpdateEventSchema:
+        clean_up()
         return publish(status=JobStatusEnum.FAILED, step_progress=PROGRESS_MIN, error_code=code, error_message=message)
 
     try:
-        advance(JobStepProcessingEnum.INITIALIZING)
+        # Before the first check, so a job cancelled while it waited in the queue still discards its upload.
         if request.parameters.source_url is None:
             staged_key = _staged_key(storage, request)
+        advance(JobStepProcessingEnum.INITIALIZING)
         source_path = _fetch_source(storage, object_storage, request, staged_key, advance)
 
         advance(JobStepProcessingEnum.INSPECTING_MEDIA)
@@ -123,6 +150,12 @@ def run_ingestion(
         # An upload that was not cut is already in object storage.
         send_source = request.parameters.source_url is not None or cut_start is not None
         _store_results(storage, object_storage, project_id, output, send_source, report)
+        # The results are stored, but a job cancelled meanwhile must not report completed.
+        check_cancelled()
+    except JobCancelledError:
+        logger.info(LOG_INGESTION_CANCELLED, request.job_id)
+        clean_up()
+        return None
     except (MediaRejectedError, MediaProcessingError) as exc:
         return fail(exc.code, str(exc))
     except (ValueError, FileNotFoundError) as exc:

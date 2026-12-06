@@ -70,3 +70,10 @@ class MediaProcessingError(RuntimeError):
     def __init__(self, code: JobErrorCodeEnum, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+class JobCancelledError(Exception):
+    """The job was cancelled while it ran: the pipeline stops and cleans up without a final event.
+
+    Not a ValueError or RuntimeError on purpose: those end in a failed event, a cancellation ends in none.
+    """

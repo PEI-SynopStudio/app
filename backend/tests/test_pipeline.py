@@ -1,6 +1,7 @@
 import io
 import json
 import shutil
+import threading
 import uuid
 from pathlib import Path
 
@@ -298,6 +299,39 @@ def test_chunks_are_assembled_by_the_job(storage, object_storage, project_id, ma
     assert final.status == JobStatusEnum.COMPLETED
     assert object_storage.objects[(project_id, "source/assembled.mp4")] == data
     assert object_storage.open_uploads == {}
+
+
+def test_a_cancelled_job_stops_without_a_final_event(storage, object_storage, project_id, make_sample):
+    cancelled = threading.Event()
+    events = []
+
+    def emit(event):
+        events.append(event)
+        if event.step == JobStepProcessingEnum.EXTRACTING_AUDIO:
+            cancelled.set()
+
+    request = stage_upload(storage, project_id, make_sample(tone=True))
+    final = run_ingestion(storage, with_staged_file(storage, request, object_storage), request, emit, cancelled)
+
+    assert final is None
+    assert steps(events)[-1] == JobStepProcessingEnum.EXTRACTING_AUDIO
+    assert all(event.status == JobStatusEnum.PROCESSING for event in events)
+    assert working_dirs(storage, project_id) == []
+    assert object_storage.objects == {}
+
+
+def test_a_job_cancelled_while_queued_reports_nothing_and_discards_its_upload(
+    storage, object_storage, project_id, make_sample
+):
+    cancelled = threading.Event()
+    cancelled.set()
+    events = []
+    request = stage_upload(storage, project_id, make_sample(tone=True))
+
+    final = run_ingestion(storage, with_staged_file(storage, request, object_storage), request, events.append, cancelled)
+
+    assert (final, events) == (None, [])
+    assert object_storage.objects == {}
 
 
 def test_a_rejected_video_leaves_no_files(storage, object_storage, project_id, make_sample):
