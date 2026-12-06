@@ -92,6 +92,13 @@ class JobCreateSchema(_StrictModel):
         return JobTypeEnum(self.parameters.job_type)
 
 
+class JobCancelMessage(BaseModel):
+    """API to workers: stop this job, whether it is running or still waiting in a queue."""
+
+    job_id: UUID
+    requested_at: datetime = Field(default_factory=_utcnow)
+
+
 class JobRequestMessage(BaseModel):
     """API to worker: published to the jobs exchange with routing key = job_type."""
 

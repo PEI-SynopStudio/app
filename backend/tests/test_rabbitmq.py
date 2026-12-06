@@ -7,9 +7,10 @@ import pytest
 from aio_pika.exceptions import AMQPError
 
 from app.core.exceptions import JobDispatchError
-from app.schemas.job import IngestionParams, JobRequestMessage
+from app.schemas.job import IngestionParams, JobCancelMessage, JobRequestMessage
 from app.services.workflow import rabbitmq as rabbitmq_module
-from app.services.workflow.rabbitmq import RabbitMQDispatcher, get_dispatcher
+from app.services.workflow.dispatcher import JobDispatcher
+from app.services.workflow.rabbitmq import RabbitMQDispatcher, declare_cancellation_exchange, get_dispatcher
 
 TEST_RABBITMQ_URL = os.environ.get("TEST_RABBITMQ_URL", "amqp://pei:pei@localhost:5672/")
 UNREACHABLE_URL = "amqp://pei:pei@127.0.0.1:1/"
@@ -163,3 +164,59 @@ def test_dead_letter_queue_drops_oldest_messages_when_max_length_is_exceeded(que
     asyncio.run(reject_all())
     dead_letters = [JobRequestMessage.model_validate_json(m.body) for m in read_messages(rabbitmq_module.DEAD_LETTER_QUEUE)]
     assert dead_letters == requests[1:]
+
+
+@pytest.fixture
+def cancellations(monkeypatch):
+    """A cancellation exchange of this test only, with a queue bound to it as a worker would; removed at the end."""
+    if not broker_is_running():
+        pytest.skip("RabbitMQ is not available; run 'docker compose up -d rabbitmq' first")
+    suffix = uuid.uuid4().hex
+    exchange_name = f"test-cancellations-{suffix}"
+    name = f"test-cancellations-{suffix}.queue"
+    monkeypatch.setattr(rabbitmq_module, "JOB_CANCELLATIONS_EXCHANGE", exchange_name)
+
+    async def bind():
+        connection = await aio_pika.connect(TEST_RABBITMQ_URL)
+        async with connection:
+            channel = await connection.channel()
+            exchange = await declare_cancellation_exchange(channel)
+            queue = await channel.declare_queue(name, durable=True)
+            await queue.bind(exchange)
+
+    asyncio.run(bind())
+    yield name
+
+    async def remove():
+        connection = await aio_pika.connect(TEST_RABBITMQ_URL)
+        async with connection:
+            channel = await connection.channel()
+            await channel.queue_delete(name)
+            await channel.exchange_delete(exchange_name)
+
+    asyncio.run(remove())
+
+
+def test_cancellation_reaches_the_listening_workers(cancellations):
+    job_id = uuid.uuid4()
+
+    RabbitMQDispatcher(TEST_RABBITMQ_URL).cancel(job_id)
+
+    messages = read_messages(cancellations)
+    assert len(messages) == 1
+    assert JobCancelMessage.model_validate_json(messages[0].body).job_id == job_id
+    assert messages[0].message_id == str(job_id)
+    assert messages[0].content_type == "application/json"
+
+
+def test_unreachable_broker_is_a_cancel_error():
+    with pytest.raises(JobDispatchError, match="could not be sent"):
+        RabbitMQDispatcher(UNREACHABLE_URL).cancel(uuid.uuid4())
+
+
+def test_dispatchers_without_workers_ignore_cancellations():
+    class OnlyDispatches(JobDispatcher):
+        def dispatch(self, request):
+            pass
+
+    OnlyDispatches().cancel(uuid.uuid4())

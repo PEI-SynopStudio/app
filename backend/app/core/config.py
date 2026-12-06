@@ -239,6 +239,7 @@ ERROR_TRANSCRIPTION_ALREADY_RUNNING = "A transcription is already running for pr
 ERROR_INGESTION_DURING_TRANSCRIPTION = "The video of project {project_id} cannot be replaced while it is being transcribed."
 LOG_JOB_DISPATCH_FAILED = "Job %s could not be dispatched"
 ERROR_JOB_DISPATCH_FAILED = "The job could not be queued; please try again."
+ERROR_JOB_CANCEL_NOT_SENT = "The cancellation could not be sent to the workers."
 
 # --- RabbitMQ: one durable queue per job type, bound to the jobs exchange (architecture §2) ---
 JOBS_EXCHANGE = "jobs"
@@ -257,6 +258,10 @@ MEDIA_EVENTS_EXCHANGE = "media_events"
 MEDIA_INGESTED_QUEUE = "media.ingested"
 TRANSCRIPT_READY_EVENT = "transcript.ready"
 TRANSCRIPT_READY_QUEUE = "transcript.ready"
+# Fanout: every worker hears every cancellation and stops the job if it is the one it runs or still has queued.
+JOB_CANCELLATIONS_EXCHANGE = "job_cancellations"
+# A fanout exchange ignores the routing key; aio-pika still needs one.
+FANOUT_ROUTING_KEY = ""
 EVENT_CONSUMER_PREFETCH = 1
 EVENT_CONSUMER_RETRY_SECONDS = 5.0
 LOG_EVENT_CONSUMER_UNAVAILABLE = "Job event consumer cannot reach the broker or the database, retrying: %s"
