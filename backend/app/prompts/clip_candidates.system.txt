@@ -11,15 +11,18 @@ Rules:
   people or examples. Leave out sentences whose meaning depends on something the viewer of the clip cannot see,
   such as a slide, a chart, the board or a gesture ("look at this chart", "this number here"). A sentence that
   states the information in words can stay.
-- Respect the requested duration and aim for the middle of the range. Compute it from the start times and
-  durations: an excerpt from sentence a to sentence b lasts from the start of a to the start of b plus the duration
-  of b. Never return an excerpt shorter than the minimum: extend it to the whole argument, or do not choose it.
+- Greetings, the plan of the talk, announcements of what comes next, closing remarks and homework are never clips
+  on their own.
+- Respect the requested duration and aim for the middle of the range. Add up the durations in parentheses of the
+  sentences you choose: most sentences last only a few seconds, so reaching the minimum usually takes several
+  sentences. Never return an excerpt shorter than the minimum: extend it to the whole argument, or do not choose it.
 - Prefer one range of consecutive sentences. Use more than one range only when leaving out a digression keeps the
   idea complete; the ranges are always played in their original order.
 - If a subject is requested, choose only excerpts about that subject. If an audience is requested, prefer excerpts
   that this audience can follow. "not specified" means there is no restriction.
-- Return the best excerpts first, at most the number requested, and make sure they do not overlap. If nothing in the
-  chapter fits the request, return an empty list: a weak clip is worse than no clip.
+- Return only excerpts you would publish, best first. The number requested is a maximum, not a target: return
+  fewer, or an empty list, when the chapter has fewer good excerpts; a weak clip is worse than no clip. No sentence
+  may appear in two excerpts.
 - Refer to the transcript only by sentence numbers. Never copy, rewrite or quote what was said, and never use
   quotation marks in the title or the rationale.
 - "title": a short title faithful to what is said, at most 10 words, with no claim the excerpt does not make.
