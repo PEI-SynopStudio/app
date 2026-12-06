@@ -83,18 +83,23 @@ def _spans(starts: Sequence[TopicDraft], count: int) -> List[TopicDraft]:
 
 
 def _join_short(spans: List[TopicDraft], sentences: Sequence[Sentence]) -> List[TopicDraft]:
-    joined = list(spans)
+    joined = [(span, _seconds(span, sentences)) for span in spans]
     while len(joined) > 1:
-        short = next((i for i, span in enumerate(joined) if _seconds(span, sentences) < TOPIC_MIN_SECONDS), None)
-        if short is None:
+        lengths = [_seconds(span, sentences) for span, _ in joined]
+        short = min(range(len(joined)), key=lambda i: lengths[i])
+        if lengths[short] >= TOPIC_MIN_SECONDS:
             break
-        keep = short - 1 if short else short + 1
-        first, last = sorted((keep, short))
-        joined[keep] = joined[keep].model_copy(
-            update={"first_sentence": joined[first].first_sentence, "last_sentence": joined[last].last_sentence}
+        neighbours = [i for i in (short - 1, short + 1) if FIRST_POSITION <= i < len(joined)]
+        first, last = sorted((short, min(neighbours, key=lambda i: lengths[i])))
+        kept, seconds = max(joined[first], joined[last], key=lambda item: item[1])
+        joined[first] = (
+            kept.model_copy(
+                update={"first_sentence": joined[first][0].first_sentence, "last_sentence": joined[last][0].last_sentence}
+            ),
+            seconds,
         )
-        del joined[short]
-    return joined
+        del joined[last]
+    return [span for span, _ in joined]
 
 
 def _seconds(span: TopicDraft, sentences: Sequence[Sentence]) -> float:

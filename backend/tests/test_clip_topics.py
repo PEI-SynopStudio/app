@@ -126,12 +126,29 @@ def test_numbers_outside_the_window_are_clamped_and_the_first_topic_starts_at_ze
     assert spans(topics) == [(0, 18, "A"), (19, 39, "B")]
 
 
-def test_a_short_topic_joins_the_previous_one_and_the_first_joins_the_next():
+def test_the_shortest_topic_joins_its_shorter_neighbour_and_the_longer_title_is_kept():
     replies = [reply((0, 1, "Intro"), (2, 20, "A"), (21, 22, "Break"), (23, 39, "B"))]
 
     topics, _ = segment(replies, sentences(40))
 
-    assert spans(topics) == [(0, 22, "A"), (23, 39, "B")]
+    assert spans(topics) == [(0, 20, "A"), (21, 39, "B")]
+
+
+def test_short_topics_in_a_row_do_not_swallow_the_topic_before_them():
+    replies = [
+        reply(
+            (0, 3, "Introduction"),
+            (4, 12, "Inflation"),
+            (13, 25, "Energy"),
+            (26, 31, "Education"),
+            (32, 35, "Common rules"),
+            (36, 39, "Closing"),
+        )
+    ]
+
+    topics, _ = segment(replies, sentences(40))
+
+    assert spans(topics) == [(0, 12, "Inflation"), (13, 25, "Energy"), (26, 39, "Education")]
 
 
 def test_a_single_short_topic_is_kept():
