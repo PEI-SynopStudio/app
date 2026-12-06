@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import threading
+from typing import Optional
 
 from app.core.config import LOG_FORMAT, JobTypeEnum, get_settings
 from app.schemas.job import JobRequestMessage
@@ -19,8 +21,8 @@ class IngestionWorker(JobWorker):
         self._storage = storage
         self._object_storage = object_storage
 
-    def run_job(self, request: JobRequestMessage) -> None:
-        run_ingestion(self._storage, self._object_storage, request, self._emit)
+    def run_job(self, request: JobRequestMessage, cancelled: Optional[threading.Event] = None) -> None:
+        run_ingestion(self._storage, self._object_storage, request, self._emit, cancelled)
 
 
 def main() -> None:

@@ -291,6 +291,8 @@ WORKER_EVENT_RETRY_INTERVAL_SECONDS = 1.0
 LOG_WORKER_BROKER_UNAVAILABLE = "Broker unavailable, retrying: %s"
 LOG_WORKER_INVALID_MESSAGE = "Invalid job message discarded: %s"
 LOG_WORKER_JOB_CRASHED = "Job %s crashed in the worker"
+LOG_WORKER_JOB_CANCELLED = "Stopping job %s: it was cancelled"
+WORKER_CANCELLED_JOBS_MEMORY = 1000
 
 # --- Chunked upload (FR02 step 1) ---
 EXTENSION_SEPARATOR = "."
