@@ -238,6 +238,7 @@ ERROR_INGESTION_ALREADY_RUNNING = "An ingestion is already running for project {
 ERROR_TRANSCRIPTION_ALREADY_RUNNING = "A transcription is already running for project {project_id}."
 ERROR_INGESTION_DURING_TRANSCRIPTION = "The video of project {project_id} cannot be replaced while it is being transcribed."
 LOG_JOB_DISPATCH_FAILED = "Job %s could not be dispatched"
+LOG_JOB_CANCEL_NOT_SENT = "Cancellation of job %s could not be sent to the workers; the job stays cancelled"
 ERROR_JOB_DISPATCH_FAILED = "The job could not be queued; please try again."
 ERROR_JOB_CANCEL_NOT_SENT = "The cancellation could not be sent to the workers."
 
