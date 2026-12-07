@@ -5,17 +5,27 @@ from pathlib import Path
 import pytest
 
 from app.core.config import (
+    ERROR_CLIP_PROPOSAL_INTERNAL,
+    ERROR_LLM_UNAVAILABLE,
+    ERROR_STORAGE_UNAVAILABLE,
+    LLM_MAX_ATTEMPTS,
+    LLM_UNAVAILABLE_RETRIES,
     PROMPT_CLIP_CANDIDATES,
     PROMPT_TOPIC_SEGMENTATION,
+    JobErrorCodeEnum,
     JobStatusEnum,
     JobStepProcessingEnum,
 )
 from app.schemas.clips import ClipOptions, ClipProposalDocument
 from app.schemas.job import ClipProposalParams, JobRequestMessage
+from app.schemas.transcript import TranscriptDocument
+from app.services.llm import client
+from app.services.llm.errors import LLMUnavailableError
 from app.services.storage.local import LocalStorage
+from app.services.workflow import clip_proposal_pipeline
 from app.services.workflow.clip_proposal_pipeline import run_clip_proposal
 from fake_llm_provider import FakeLLMProvider
-from in_memory_object_storage import InMemoryObjectStorage
+from in_memory_object_storage import InMemoryObjectStorage, UnavailableObjectStorage
 
 TRANSCRIPT = Path(__file__).parent / "data" / "clips" / "short_transcript.json"
 SNAPSHOT_KEY = "clips/job/transcript.json"
@@ -90,6 +100,10 @@ def stored_document(object_storage, project_id, final):
     return ClipProposalDocument.model_validate_json(object_storage.objects[(project_id, final.output["proposals_key"])])
 
 
+def scratch_dir(storage, project_id, job):
+    return storage.project_dir(project_id) / "clips" / str(job.job_id)
+
+
 def test_proposals_are_stored_and_reported(storage, object_storage, project_id):
     job, llm_provider = request(project_id), provider()
 
@@ -155,3 +169,63 @@ def test_scratch_files_are_removed_and_other_job_files_are_kept(storage, object_
 
     assert not (storage.project_dir(project_id) / "clips" / str(job.job_id)).exists()
     assert other_job_file.read_text() == "{}"
+
+
+def test_an_unreachable_model_fails_as_unavailable(storage, object_storage, project_id, monkeypatch):
+    monkeypatch.setattr(client, "sleep", lambda seconds: None)
+    down = [LLMUnavailableError("http://ollama:11434 refused the connection")] * (LLM_UNAVAILABLE_RETRIES + 1)
+    job = request(project_id)
+
+    final, _ = run(storage, object_storage, FakeLLMProvider({PROMPT_TOPIC_SEGMENTATION: down}), job)
+
+    assert (final.status, final.error_code) == (JobStatusEnum.FAILED, JobErrorCodeEnum.MODEL_UNAVAILABLE)
+    assert final.error_message == ERROR_LLM_UNAVAILABLE
+    assert not scratch_dir(storage, project_id, job).exists()
+
+
+def test_replies_that_never_fit_the_schema_fail_as_invalid(storage, object_storage, project_id):
+    job = request(project_id)
+
+    final, _ = run(storage, object_storage, provider(candidates=["not json"] * LLM_MAX_ATTEMPTS), job)
+
+    assert final.error_code == JobErrorCodeEnum.LLM_INVALID_RESPONSE
+    assert PROMPT_CLIP_CANDIDATES in final.error_message
+    assert not scratch_dir(storage, project_id, job).exists()
+
+
+@pytest.mark.parametrize("snapshot", [
+    None,
+    b'{"language": "pt", "segments": "not a list"}',
+    TranscriptDocument(language="pt", segments=[]).model_dump_json().encode(),
+], ids=["missing key", "invalid snapshot", "no words"])
+def test_a_snapshot_that_cannot_be_used_is_an_invalid_source(storage, project_id, snapshot):
+    object_storage = InMemoryObjectStorage()
+    if snapshot is not None:
+        object_storage.objects[(project_id, SNAPSHOT_KEY)] = snapshot
+    job = request(project_id, transcript_key=SNAPSHOT_KEY if snapshot is not None else None)
+
+    final, _ = run(storage, object_storage, provider(), job)
+
+    assert (final.status, final.error_code) == (JobStatusEnum.FAILED, JobErrorCodeEnum.INVALID_SOURCE)
+    assert not scratch_dir(storage, project_id, job).exists()
+
+
+def test_storage_outage_fails_as_internal_error(storage, project_id):
+    final, _ = run(storage, UnavailableObjectStorage(), provider(), request(project_id))
+
+    assert (final.error_code, final.error_message) == (JobErrorCodeEnum.INTERNAL_ERROR, ERROR_STORAGE_UNAVAILABLE)
+
+
+def test_unexpected_error_is_reported_and_raised(storage, object_storage, project_id, monkeypatch):
+    def broken(*args):
+        raise KeyError("bug")
+
+    monkeypatch.setattr(clip_proposal_pipeline, "validate_candidates", broken)
+    job, events = request(project_id), []
+
+    with pytest.raises(KeyError):
+        run_clip_proposal(storage, object_storage, provider(), job, events.append)
+
+    assert (events[-1].status, events[-1].error_code) == (JobStatusEnum.FAILED, JobErrorCodeEnum.INTERNAL_ERROR)
+    assert events[-1].error_message == ERROR_CLIP_PROPOSAL_INTERNAL
+    assert not scratch_dir(storage, project_id, job).exists()
