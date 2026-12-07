@@ -10,7 +10,7 @@ from app.core.config import (
     ERROR_TRANSCRIPT_RANGE,
     MediaAssetStatus,
 )
-from app.database.models import Job, MediaAsset, Transcript, TranscriptSegment, User
+from app.database.models import Job, MediaAsset, Transcript, TranscriptSegment, TranscriptWord, User
 from app.schemas import transcript as schema
 from app.schemas import transcript_api
 from app.services.projects.projects import get_project
@@ -67,8 +67,8 @@ def request_transcription(
     return submit_transcription(db, dispatcher, asset, actor=actor)
 
 
-def _segment(segment: TranscriptSegment) -> schema.TranscriptSegment:
-    return schema.TranscriptSegment(
+def _segment(segment: TranscriptSegment) -> transcript_api.TranscriptSegmentResponse:
+    return transcript_api.TranscriptSegmentResponse(
         text=segment.text,
         start=segment.start_seconds,
         end=segment.end_seconds,
@@ -77,10 +77,16 @@ def _segment(segment: TranscriptSegment) -> schema.TranscriptSegment:
         no_speech_prob=segment.no_speech_prob,
         compression_ratio=segment.compression_ratio,
         temperature=segment.temperature,
-        words=[
-            schema.TranscriptWord(
-                text=word.text, start=word.start_seconds, end=word.end_seconds, confidence=word.confidence, aligned=word.aligned
-            )
-            for word in segment.words
-        ],
+        words=[_word(word) for word in segment.words],
+    )
+
+
+def _word(word: TranscriptWord) -> transcript_api.TranscriptWordResponse:
+    return transcript_api.TranscriptWordResponse(
+        position=word.position,
+        text=word.text,
+        start=word.start_seconds,
+        end=word.end_seconds,
+        confidence=word.confidence,
+        aligned=word.aligned,
     )
