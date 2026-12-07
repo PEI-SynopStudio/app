@@ -68,14 +68,15 @@ export function VideoPlayer({ projectId }: VideoPlayerProps) {
   }
 
   // A link that expired fails like any other media error: ask for new links once, then give up.
-  function handleError() {
+  // The same link back means it had not expired, so the video would fail again: say so now.
+  function handleError(failedUrl: string) {
     if (resumeAt.current !== null) {
       setLinks({ status: "failed" });
       return;
     }
     resumeAt.current = videoRef.current?.currentTime ?? 0;
     readMediaLinks(projectId).then(
-      (fresh) => setLinks({ status: "ready", links: fresh }),
+      (fresh) => setLinks(fresh.proxy_url === failedUrl ? { status: "failed" } : { status: "ready", links: fresh }),
       () => setLinks({ status: "failed" }),
     );
   }
@@ -130,7 +131,7 @@ export function VideoPlayer({ projectId }: VideoPlayerProps) {
         controls
         playsInline
         preload="metadata"
-        onError={handleError}
+        onError={() => handleError(links.links.proxy_url)}
         onLoadedMetadata={handleLoadedMetadata}
         onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
       />
