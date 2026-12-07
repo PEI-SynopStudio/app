@@ -9,7 +9,7 @@ import { usePageEnter } from "../../hooks/useMotion";
 import { useProjectIngestion } from "../../hooks/useProjectIngestion";
 import { ApiError, HTTP_STATUS } from "../../lib/api";
 import { forgetPendingUpload, isSameFile, readPendingUpload, type PendingUpload } from "../../lib/chunkedUpload";
-import { readIngestion, type Job, type JobStatus, type TechnicalMetadata } from "../../lib/ingestion";
+import { newestJob, readIngestion, type Job, type JobStatus, type TechnicalMetadata } from "../../lib/ingestion";
 import { jobErrorMessage } from "../../lib/ingestionErrors";
 import { PATHS } from "../../lib/paths";
 import { fetchProject, type Project } from "../../lib/projects";
@@ -125,7 +125,7 @@ function VideoView({ project, job: loadedJob, metadata, onReload }: VideoViewPro
 
   usePageEnter(pageRef);
 
-  const job = newest(task?.phase === "started" ? task.job : null, loadedJob);
+  const job = newestJob(task?.phase === "started" ? task.job : null, loadedJob);
   const view = viewOf(task, pending, job, metadata);
 
   function cancel() {
@@ -239,12 +239,6 @@ function viewOf(
   if (job && ACTIVE_STATUSES.includes(job.status)) return { kind: "started", job };
   if (job?.status === "completed") return { kind: "ready", metadata };
   return { kind: "pick", failure: job?.status === "failed" ? jobErrorMessage(job) : null };
-}
-
-/** The job updated last: the one this tab started, or the one read from the server. */
-function newest(a: Job | null, b: Job | null): Job | null {
-  if (!a || !b) return a ?? b;
-  return Date.parse(a.updated_at) >= Date.parse(b.updated_at) ? a : b;
 }
 
 /** "1:12:48 · 1920×1080 · mov,mp4,m4a,3gp,3g2,mj2" */

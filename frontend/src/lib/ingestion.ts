@@ -176,6 +176,15 @@ export async function readIngestion(projectId: string): Promise<IngestionOvervie
   }
 }
 
+/** The job updated last among those given, skipping nulls; ties keep the first. Null when there is none. */
+export function newestJob(...jobs: (Job | null)[]): Job | null {
+  let newest: Job | null = null;
+  for (const job of jobs) {
+    if (job && (!newest || Date.parse(job.updated_at) > Date.parse(newest.updated_at))) newest = job;
+  }
+  return newest;
+}
+
 /** Cancels an active job; a 409 means it had already ended. The answer is the job, now cancelled. */
 export function cancelJob(projectId: string, jobId: string): Promise<Job> {
   return apiFetch<Job>(ROUTES.cancelJob(projectId, jobId), { method: "POST" });
