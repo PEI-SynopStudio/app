@@ -96,6 +96,33 @@ def test_a_time_range_returns_the_segments_that_overlap_it(client, stored, query
     assert [segment["text"] for segment in response.json()["segments"]] == texts
 
 
+def test_the_sentences_point_to_their_words(client, stored):
+    sentences = client.get(f"/projects/{stored}/transcript").json()["sentences"]
+
+    assert [
+        (sentence["index"], sentence["first_word"], sentence["last_word"], sentence["text"], sentence["speaker"])
+        for sentence in sentences
+    ] == [(0, 0, 1, "Bom dia.", None), (1, 2, 3, "Em 2024.", None)]
+    assert [time for sentence in sentences for time in (sentence["start"], sentence["end"])] == pytest.approx(
+        [1.0, 1.65, 2.0, 2.65]
+    )
+
+
+@pytest.mark.parametrize(
+    "query, indexes",
+    [
+        ("start=1.8", [1]),
+        ("end=1.8", [0]),
+        ("start=1.5&end=2.1", [0, 1]),
+        ("start=3", []),
+    ],
+)
+def test_a_time_range_returns_the_sentences_that_overlap_it_with_their_numbers(client, stored, query, indexes):
+    response = client.get(f"/projects/{stored}/transcript?{query}")
+
+    assert [sentence["index"] for sentence in response.json()["sentences"]] == indexes
+
+
 @pytest.mark.parametrize("query", ["start=2&end=1", "start=2&end=2", "start=-1"])
 def test_an_invalid_range_is_rejected(client, stored, query):
     assert client.get(f"/projects/{stored}/transcript?{query}").status_code == 422
