@@ -12,6 +12,7 @@ from app.core.config import (
 )
 from app.database.models import Job, MediaAsset, Transcript, TranscriptSegment, User
 from app.schemas import transcript as schema
+from app.schemas import transcript_api
 from app.services.projects.projects import get_project
 from app.services.video.playback import MediaNotReadyError
 from app.services.workflow.dispatcher import JobDispatcher
@@ -28,7 +29,7 @@ class TranscriptAlreadyExistsError(Exception):
 
 def read_transcript(
     db: Session, project_id: str, start: Optional[float] = None, end: Optional[float] = None
-) -> schema.TranscriptResponse:
+) -> transcript_api.TranscriptResponse:
     if start is not None and end is not None and end <= start:
         raise ValueError(ERROR_TRANSCRIPT_RANGE)
     project = get_project(db, project_id)
@@ -47,7 +48,7 @@ def read_transcript(
         query = query.where(TranscriptSegment.end_seconds > start)
     if end is not None:
         query = query.where(TranscriptSegment.start_seconds < end)
-    return schema.TranscriptResponse(
+    return transcript_api.TranscriptResponse(
         **schema.TranscriptMetadata.model_validate(transcript).model_dump(),
         segments=[_segment(segment) for segment in db.scalars(query)],
     )

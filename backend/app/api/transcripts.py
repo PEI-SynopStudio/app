@@ -15,7 +15,7 @@ from app.core.config import (
 from app.database.models import User
 from app.database.session import get_db
 from app.schemas.job import JobStatusResponseSchema
-from app.schemas.transcript import TranscriptResponse
+from app.schemas.transcript_api import TranscriptResponse
 from app.services.transcripts.transcripts import read_transcript, request_transcription
 from app.services.workflow.dispatcher import JobDispatcher
 from app.services.workflow.rabbitmq import get_dispatcher

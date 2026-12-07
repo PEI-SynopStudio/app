@@ -22,7 +22,8 @@ from app.database.models import Job, MediaAsset, UploadSession, User
 from app.schemas.clips import ClipOptions
 from app.schemas.job import ClipProposalParams, IngestionParams, JobRequestMessage, TranscriptionParams
 from app.schemas.timecode import parse_time
-from app.schemas.transcript import TranscriptDocument, TranscriptResponse
+from app.schemas.transcript import TranscriptDocument
+from app.schemas.transcript_api import TranscriptResponse
 from app.services.projects.projects import require_ingestion_allowed
 from app.services.storage.local import LocalStorage
 from app.services.storage.object_storage import ObjectStorage, ObjectStorageError

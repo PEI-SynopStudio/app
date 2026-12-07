@@ -84,8 +84,3 @@ class TranscriptMetadata(BaseModel):
     word_count: int
     aligned_word_count: int
     created_at: datetime
-
-
-class TranscriptResponse(TranscriptMetadata):
-
-    segments: list[TranscriptSegment]
