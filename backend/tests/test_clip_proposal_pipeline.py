@@ -1,8 +1,10 @@
 import json
 import uuid
+from collections import Counter
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 
 from app.core.config import (
     ERROR_CLIP_PROPOSAL_INTERNAL,
@@ -12,20 +14,27 @@ from app.core.config import (
     LLM_UNAVAILABLE_RETRIES,
     PROMPT_CLIP_CANDIDATES,
     PROMPT_TOPIC_SEGMENTATION,
+    AuditAction,
     JobErrorCodeEnum,
     JobStatusEnum,
     JobStepProcessingEnum,
 )
+from app.database.models import AuditLog
 from app.schemas.clips import ClipOptions, ClipProposalDocument
 from app.schemas.job import ClipProposalParams, JobRequestMessage
 from app.schemas.transcript import TranscriptDocument
-from app.services.llm import client
+from app.services.llm import client as llm_client
 from app.services.llm.errors import LLMUnavailableError
 from app.services.storage.local import LocalStorage
 from app.services.workflow import clip_proposal_pipeline
 from app.services.workflow.clip_proposal_pipeline import run_clip_proposal
+from app.services.workflow.jobs import apply_job_event
 from fake_llm_provider import FakeLLMProvider
 from in_memory_object_storage import InMemoryObjectStorage, UnavailableObjectStorage
+from test_api_clips import client  # noqa: F401
+from test_api_transcripts import own
+from test_submission import dispatcher  # noqa: F401
+from test_transcription_results import TRANSCRIPT_KEY, completed, transcription  # noqa: F401
 
 TRANSCRIPT = Path(__file__).parent / "data" / "clips" / "short_transcript.json"
 SNAPSHOT_KEY = "clips/job/transcript.json"
@@ -172,7 +181,7 @@ def test_scratch_files_are_removed_and_other_job_files_are_kept(storage, object_
 
 
 def test_an_unreachable_model_fails_as_unavailable(storage, object_storage, project_id, monkeypatch):
-    monkeypatch.setattr(client, "sleep", lambda seconds: None)
+    monkeypatch.setattr(llm_client, "sleep", lambda seconds: None)
     down = [LLMUnavailableError("http://ollama:11434 refused the connection")] * (LLM_UNAVAILABLE_RETRIES + 1)
     job = request(project_id)
 
@@ -229,3 +238,45 @@ def test_unexpected_error_is_reported_and_raised(storage, object_storage, projec
     assert (events[-1].status, events[-1].error_code) == (JobStatusEnum.FAILED, JobErrorCodeEnum.INTERNAL_ERROR)
     assert events[-1].error_message == ERROR_CLIP_PROPOSAL_INTERNAL
     assert not scratch_dir(storage, project_id, job).exists()
+
+
+@pytest.fixture
+def lecture(db, transcription, user):
+    """A project of the signed-in user whose finished transcript is the synthetic lecture."""
+    job, object_storage = transcription
+    document = TranscriptDocument.model_validate_json(TRANSCRIPT.read_bytes())
+    words = [word for segment in document.segments for word in segment.words]
+    object_storage.objects[(str(job.project_id), TRANSCRIPT_KEY)] = TRANSCRIPT.read_bytes()
+    counts = dict(
+        segment_count=len(document.segments), word_count=len(words), aligned_word_count=sum(w.aligned for w in words)
+    )
+    apply_job_event(db, completed(job, **counts), lambda: object_storage)
+    return own(db, str(job.project_id), user), object_storage
+
+
+def test_requested_clips_are_proposed_end_to_end(client, lecture, dispatcher, storage, db):
+    project_id, object_storage = lecture
+
+    response = client.post(f"/projects/{project_id}/clips", json=OPTIONS.model_dump(mode="json"))
+    [job_request] = dispatcher.requests
+    final = run_clip_proposal(
+        storage, object_storage, provider(), job_request, lambda event: apply_job_event(db, event, lambda: object_storage)
+    )
+
+    assert (response.status_code, final.status) == (202, JobStatusEnum.COMPLETED)
+    body = client.get(f"/projects/{project_id}/clips").json()
+    assert (body["job"]["status"], body["job"]["progress"]) == ("completed", 100.0)
+    assert [(clip["position"], clip["status"]) for clip in body["clips"]] == [
+        (0, "proposed"), (1, "proposed"), (2, "proposed"),
+    ]
+    assert body["clips"][0]["intervals"][0]["text"].startswith("Em 2024 a inflação")
+    entries = db.scalars(select(AuditLog).where(AuditLog.project_id == uuid.UUID(project_id))).all()
+    actions = Counter(entry.action for entry in entries)
+    assert (
+        actions[AuditAction.CLIP_PROPOSAL_REQUESTED],
+        actions[AuditAction.TOPICS_GENERATED],
+        actions[AuditAction.CLIP_PROPOSED],
+        actions[AuditAction.CLIP_PROPOSAL_COMPLETED],
+    ) == (1, 1, 3, 1)
+    proposed = [entry.details for entry in entries if entry.action == AuditAction.CLIP_PROPOSED]
+    assert all(details["rationale"] == "Argumento completo." and details["ai_generated"] for details in proposed)
