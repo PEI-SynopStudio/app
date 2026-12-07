@@ -10,7 +10,7 @@ from app.core.config import (
     ERROR_TRANSCRIPT_RANGE,
     MediaAssetStatus,
 )
-from app.database.models import Job, MediaAsset, Transcript, TranscriptSegment, TranscriptWord, User
+from app.database.models import Job, MediaAsset, Project, Transcript, TranscriptSegment, TranscriptWord, User
 from app.schemas import transcript as schema
 from app.schemas import transcript_api
 from app.services.projects.projects import get_project
@@ -32,11 +32,7 @@ def read_transcript(
 ) -> transcript_api.TranscriptResponse:
     if start is not None and end is not None and end <= start:
         raise ValueError(ERROR_TRANSCRIPT_RANGE)
-    project = get_project(db, project_id)
-    latest = select(Transcript).where(Transcript.project_id == project.id).order_by(Transcript.created_at.desc())
-    transcript = db.scalars(latest).first()
-    if transcript is None:
-        raise TranscriptNotFoundError(ERROR_TRANSCRIPT_NOT_FOUND.format(project_id=project_id))
+    transcript = _latest_transcript(db, get_project(db, project_id))
 
     query = (
         select(TranscriptSegment)
@@ -65,6 +61,14 @@ def request_transcription(
     if db.scalar(select(Transcript.id).where(Transcript.media_asset_id == asset.id)) is not None:
         raise TranscriptAlreadyExistsError(ERROR_TRANSCRIPT_ALREADY_EXISTS.format(project_id=project_id))
     return submit_transcription(db, dispatcher, asset, actor=actor)
+
+
+def _latest_transcript(db: Session, project: Project) -> Transcript:
+    latest = select(Transcript).where(Transcript.project_id == project.id).order_by(Transcript.created_at.desc())
+    transcript = db.scalars(latest).first()
+    if transcript is None:
+        raise TranscriptNotFoundError(ERROR_TRANSCRIPT_NOT_FOUND.format(project_id=project.id))
+    return transcript
 
 
 def _segment(segment: TranscriptSegment) -> transcript_api.TranscriptSegmentResponse:
