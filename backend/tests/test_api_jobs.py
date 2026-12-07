@@ -6,20 +6,45 @@ from fastapi.testclient import TestClient
 
 from app import main as main_module
 from app.core.config import JobStatusEnum, LicenseType
+from app.core.exceptions import JobDispatchError
 from app.database.models import Job
 from app.main import app
 from app.schemas.job import IngestionParams
 from app.schemas.project import ProjectCreate
 from app.services.projects.projects import create_project
+from app.services.workflow.dispatcher import JobDispatcher
 from app.services.workflow.jobs import create_ingestion_job, queue_job
+from app.services.workflow.rabbitmq import get_dispatcher
 from conftest import sign_in
 from app.services.workflow.progress_hub import JobProgressHub, get_progress_hub
 
 SAMPLE_URL = "https://www.youtube.com/watch?v=9bZkp7q19f0"
 
 
+class RecordingDispatcher(JobDispatcher):
+    """Keeps the cancellations the API sends to the workers; reachable=False acts as a broker that is down."""
+
+    def __init__(self):
+        self.cancelled = []
+        self.reachable = True
+
+    def dispatch(self, request):
+        raise AssertionError("No job is submitted in these tests")
+
+    def cancel(self, job_id):
+        if not self.reachable:
+            raise JobDispatchError("broker down")
+        self.cancelled.append(job_id)
+
+
 @pytest.fixture
-def client(db_override, session_factory, user):
+def dispatcher():
+    return RecordingDispatcher()
+
+
+@pytest.fixture
+def client(db_override, session_factory, user, dispatcher):
+    app.dependency_overrides[get_dispatcher] = lambda: dispatcher
     yield sign_in(TestClient(app), session_factory, user)
     app.dependency_overrides.clear()
 
@@ -108,6 +133,33 @@ def test_cancelling_unknown_job_notfounderror(client, db, user):
 def test_cancelling_with_invalid_jobid_rejectederror(client, db, user):
     job = queued_job(db, user)
     assert client.post(f"/projects/{job.project_id}/jobs/not-a-uuid/cancel").status_code == 422
+
+
+def test_cancelling_tells_the_workers(client, db, user, dispatcher):
+    job = queued_job(db, user)
+
+    client.post(f"/projects/{job.project_id}/jobs/{job.id}/cancel")
+
+    assert dispatcher.cancelled == [job.id]
+
+
+def test_refused_cancellation_tells_no_worker(client, db, user, dispatcher):
+    job = queued_job(db, user)
+    client.post(f"/projects/{job.project_id}/jobs/{job.id}/cancel")
+
+    assert client.post(f"/projects/{job.project_id}/jobs/{job.id}/cancel").status_code == 409
+    assert dispatcher.cancelled == [job.id]
+
+
+def test_unreachable_broker_still_cancels_the_job(client, db, user, dispatcher, caplog):
+    dispatcher.reachable = False
+    job = queued_job(db, user)
+
+    response = client.post(f"/projects/{job.project_id}/jobs/{job.id}/cancel")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+    assert "could not be sent to the workers" in caplog.text
 
 def test_project_jobs_are_listed_newest_first(client, db, user):
     first = queued_job(db, user)

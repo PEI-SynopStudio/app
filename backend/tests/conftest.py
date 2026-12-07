@@ -31,7 +31,7 @@ TONE_AMPLITUDE = 0.5
 # array typecode, full-scale value and converter for the sample formats the test encoders ask for
 # (a trailing "p" in the format name only means planar).
 SAMPLE_TYPES = {"flt": ("f", 1.0, float), "s16": ("h", 32767, int), "s32": ("i", 2**31 - 1, int)}
-TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg2://pei:pei@localhost:5433/pei_test")
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg2://pei:pei@localhost:5432/pei_test")
 
 # Tests also run inside the backend container, which carries the deployment's HTTPS settings. The test client speaks
 # plain http://testserver, so the config.py defaults apply instead (Secure cookies would never be sent back).
@@ -236,6 +236,7 @@ def queues(monkeypatch):
         "DEAD_LETTER_QUEUE": f"{prefix}-dlq",
         "MEDIA_EVENTS_EXCHANGE": f"{prefix}-media",
         "MEDIA_INGESTED_QUEUE": f"{prefix}-media.ingested",
+        "JOB_CANCELLATIONS_EXCHANGE": f"{prefix}-cancellations",
     }
     for constant, value in names.items():
         monkeypatch.setattr(rabbitmq_module, constant, value)
@@ -258,6 +259,7 @@ def queues(monkeypatch):
                 names["JOB_EVENTS_EXCHANGE"],
                 names["MEDIA_EVENTS_EXCHANGE"],
                 names["DEAD_LETTER_EXCHANGE"],
+                names["JOB_CANCELLATIONS_EXCHANGE"],
             ):
                 await channel.exchange_delete(exchange)
 

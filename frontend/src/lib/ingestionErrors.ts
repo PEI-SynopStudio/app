@@ -24,6 +24,8 @@ const MESSAGES = {
   offline: "The connection to the server was lost. Check your internet connection and try again.",
   upload: "This file can't be uploaded. Check that it is a supported video and try again.",
   link: "This link can't be imported. Check that it is a link to a single video and try again.",
+  cancelEnded: "The import had already ended, so there was nothing to cancel.",
+  cancelFailed: "The import couldn't be cancelled. Try again.",
 } as const;
 
 // The stable beginning of each backend message, with what the user sees instead.
@@ -85,6 +87,20 @@ export function ingestionErrorMessage(error: unknown, action: IngestionAction): 
       return MESSAGES.unavailable;
     default:
       return MESSAGES[action];
+  }
+}
+
+/** What to tell the user when cancelling an import failed; a 409 means the job had already ended. */
+export function cancelErrorMessage(error: unknown): string {
+  if (error instanceof TypeError) return MESSAGES.offline;
+  if (!(error instanceof ApiError)) return MESSAGES.cancelFailed;
+  switch (error.status) {
+    case HTTP_STATUS.notFound:
+      return MESSAGES.projectMissing;
+    case HTTP_STATUS.conflict:
+      return MESSAGES.cancelEnded;
+    default:
+      return MESSAGES.cancelFailed;
   }
 }
 

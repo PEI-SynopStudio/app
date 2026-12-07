@@ -1649,3 +1649,21 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.video-player {
+  display: grid;
+  gap: 10px;
+}
+
+.video-player__video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius);
+  background: var(--c-ink);
+}
+
+.video-player__wave {
+  height: 56px;
+  cursor: pointer;
+}

@@ -17,11 +17,19 @@ class InProcessDispatcher(JobDispatcher):
         self._session_factory = session_factory
         self._publish_event = publish_event
         self._threads = []
+        self._cancelled = {}
 
     def dispatch(self, request):
-        thread = threading.Thread(target=self._run, args=(request,), daemon=True)
+        cancelled = threading.Event()
+        self._cancelled[request.job_id] = cancelled
+        thread = threading.Thread(target=self._run, args=(request, cancelled), daemon=True)
         self._threads.append(thread)
         thread.start()
+
+    def cancel(self, job_id):
+        """Stops the job's pipeline at its next check, as the worker does."""
+        if job_id in self._cancelled:
+            self._cancelled[job_id].set()
 
     def join(self, timeout=None):
         """Wait for the running jobs."""
@@ -32,9 +40,9 @@ class InProcessDispatcher(JobDispatcher):
         with self._session_factory() as db:
             apply_job_event(db, event)
 
-    def _run(self, request):
-        final = run_ingestion(self._storage, self._object_storage, request, self._apply_event)
-        if final.status == JobStatusEnum.COMPLETED:
+    def _run(self, request, cancelled):
+        final = run_ingestion(self._storage, self._object_storage, request, self._apply_event, cancelled)
+        if final is not None and final.status == JobStatusEnum.COMPLETED:
             output = IngestionOutput.model_validate(final.output)
             self._publish_event(MediaIngestedEvent(
                 job_id=request.job_id,

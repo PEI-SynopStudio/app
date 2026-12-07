@@ -1,4 +1,5 @@
 import asyncio
+import time
 import uuid
 
 import aio_pika
@@ -39,6 +40,7 @@ def queues(monkeypatch):
         "JOB_EVENTS_QUEUE": f"{prefix}-events.queue",
         "DEAD_LETTER_EXCHANGE": f"{prefix}-dlx",
         "DEAD_LETTER_QUEUE": f"{prefix}-dlq",
+        "JOB_CANCELLATIONS_EXCHANGE": f"{prefix}-cancellations",
     }
     for constant, value in names.items():
         monkeypatch.setattr(rabbitmq_module, constant, value)
@@ -55,6 +57,7 @@ def queues(monkeypatch):
             await channel.exchange_delete(names["JOBS_EXCHANGE"])
             await channel.exchange_delete(names["JOB_EVENTS_EXCHANGE"])
             await channel.exchange_delete(names["DEAD_LETTER_EXCHANGE"])
+            await channel.exchange_delete(names["JOB_CANCELLATIONS_EXCHANGE"])
 
     asyncio.run(remove())
 
@@ -113,6 +116,72 @@ def stage_job(object_storage, sample):
 
 def events_in(queue_name):
     return [JobUpdateEventSchema.model_validate_json(body) for body in read_all(queue_name)]
+
+
+async def wait_until(condition, timeout=5):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "the worker never got there"
+        await asyncio.sleep(0.01)
+
+
+def run_and_cancel(storage, object_storage, job_id, while_running):
+    """Run the worker for one job and send a cancellation of job_id: before the job starts, or while it runs."""
+
+    async def run():
+        connection = await aio_pika.connect(TEST_RABBITMQ_URL)
+        async with connection:
+            worker = IngestionWorker(TEST_RABBITMQ_URL, storage, object_storage)
+            await worker.open(await connection.channel())
+            dispatcher = RabbitMQDispatcher(TEST_RABBITMQ_URL)
+            if not while_running:
+                await asyncio.to_thread(dispatcher.cancel, job_id)
+                await wait_until(lambda: job_id in worker._cancelled_jobs)
+                return await worker.process_next()
+            running = asyncio.create_task(worker.process_next())
+            await wait_until(lambda: worker._running is not None)
+            await asyncio.to_thread(dispatcher.cancel, job_id)
+            return await running
+
+    return asyncio.run(run())
+
+
+def test_a_job_cancelled_while_queued_only_cleans_up(queues, storage, object_storage, make_sample):
+    _, events_queue = queues
+    request = stage_job(object_storage, make_sample(tone=True))
+
+    assert run_and_cancel(storage, object_storage, request.job_id, while_running=False) is True
+
+    assert events_in(events_queue) == []
+    assert object_storage.objects == {}
+
+
+def test_cancelling_stops_the_running_job(queues, storage, object_storage, make_sample, monkeypatch):
+    seen = []
+
+    def waits_for_the_cancellation(storage, object_storage, request, emit, cancelled):
+        seen.append(cancelled.wait(timeout=10))
+
+    monkeypatch.setattr(ingestion_worker, "run_ingestion", waits_for_the_cancellation)
+    request = stage_job(object_storage, make_sample(tone=True))
+
+    run_and_cancel(storage, object_storage, request.job_id, while_running=True)
+
+    assert seen == [True]
+
+
+def test_cancelling_another_job_leaves_the_running_one_alone(queues, storage, object_storage, make_sample, monkeypatch):
+    seen = []
+
+    def waits_for_the_cancellation(storage, object_storage, request, emit, cancelled):
+        seen.append(cancelled.wait(timeout=2))
+
+    monkeypatch.setattr(ingestion_worker, "run_ingestion", waits_for_the_cancellation)
+    stage_job(object_storage, make_sample(tone=True))
+
+    run_and_cancel(storage, object_storage, uuid.uuid4(), while_running=True)
+
+    assert seen == [False]
 
 
 def test_worker_runs_the_job_and_publishes_its_events(queues, storage, object_storage, make_sample):

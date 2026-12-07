@@ -4,11 +4,12 @@ import { ConfirmDialog } from "../../components/Dialog";
 import { IconArrowLeft, IconTrash } from "../../components/Icons";
 import { StatusBadge } from "../../components/StatusBadge";
 import { captionStyleLabel, languageLabel } from "../../data/options";
+import { useIngestionJob } from "../../hooks/useIngestionJob";
 import { usePageEnter } from "../../hooks/useMotion";
 import { useProjectIngestion } from "../../hooks/useProjectIngestion";
 import { ApiError, HTTP_STATUS } from "../../lib/api";
 import { forgetPendingUpload, readPendingUpload } from "../../lib/chunkedUpload";
-import { readIngestion, type IngestionOverview, type Job, type JobStatus } from "../../lib/ingestion";
+import { newestJob, readIngestion, type IngestionOverview, type Job, type JobStatus } from "../../lib/ingestion";
 import { jobErrorMessage } from "../../lib/ingestionErrors";
 import { PATHS, projectVideoPath } from "../../lib/paths";
 import {
@@ -288,7 +289,9 @@ function VideoPanel({ projectId, overview }: VideoPanelProps) {
   const task = useProjectIngestion(projectId);
   // Read once, like the video page: that page is where an interrupted upload is resumed or discarded.
   const [hasPending] = useState(() => readPendingUpload(projectId) !== null);
-  const video = videoStateOf(task, hasPending, overview);
+  const known = newestJob(task?.phase === "started" ? task.job : null, overview?.job ?? null);
+  const job = useIngestionJob(projectId, known);
+  const video = videoStateOf(task, hasPending, job, overview);
 
   return (
     <div className="ingestion-status">
@@ -305,7 +308,12 @@ function VideoPanel({ projectId, overview }: VideoPanelProps) {
   );
 }
 
-function videoStateOf(task: IngestionTask | null, hasPending: boolean, overview: IngestionOverview | null): VideoState {
+function videoStateOf(
+  task: IngestionTask | null,
+  hasPending: boolean,
+  job: Job | null,
+  overview: IngestionOverview | null,
+): VideoState {
   if (task) {
     if ("fileName" in task) {
       const percent = task.totalBytes > 0 ? Math.floor((task.sentBytes / task.totalBytes) * PERCENT) : 0;
@@ -319,10 +327,10 @@ function videoStateOf(task: IngestionTask | null, hasPending: boolean, overview:
     return { title: VIDEO.interrupted, text: VIDEO.interruptedText, action: VIDEO_ACTIONS.resume };
   }
 
-  const job = newest(task?.phase === "started" ? task.job : null, overview?.job ?? null);
   if (!job) return { title: VIDEO.none, text: VIDEO.noneText, action: VIDEO_ACTIONS.choose };
   if (ACTIVE_STATUSES.includes(job.status)) {
-    const text = job.status === "processing" && job.message ? job.message : VIDEO.waiting;
+    const text =
+      job.status === "processing" && job.message ? `${job.message} · ${Math.floor(job.progress)}%` : VIDEO.waiting;
     return { title: VIDEO.importing, text, action: VIDEO_ACTIONS.follow };
   }
   if (job.status === "completed") {
@@ -333,10 +341,11 @@ function videoStateOf(task: IngestionTask | null, hasPending: boolean, overview:
     return { title: VIDEO.failed, text: jobErrorMessage(job), action: VIDEO_ACTIONS.choose };
   }
   return { title: VIDEO.cancelled, text: null, action: VIDEO_ACTIONS.choose };
-}
-
-/** The job updated last: the one this tab started, or the one read from the server. */
-function newest(a: Job | null, b: Job | null): Job | null {
-  if (!a || !b) return a ?? b;
-  return Date.parse(a.updated_at) >= Date.parse(b.updated_at) ? a : b;
+  /*
+  ** The job updated last: the one this tab started, or the one read from the server. 
+  function newest(a: Job | null, b: Job | null): Job | null {
+    if (!a || !b) return a ?? b;
+    return Date.parse(a.updated_at) >= Date.parse(b.updated_at) ? a : b;
+  }
+  */
 }
