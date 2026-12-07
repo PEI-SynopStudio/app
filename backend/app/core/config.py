@@ -1115,6 +1115,16 @@ CLIP_MAX_PROPOSALS = 10
 CLIP_SCORE_DECIMALS = 3
 ERROR_CLIP_RATING_UNKNOWN = "Clip rating refers to clip {position}, which is not among the clips."
 ERROR_CLIP_RATING_DUPLICATE = "Clip {position} has more than one rating."
+# Clip proposal pipeline (T4.16b, docs/llm-contract.md section 11.3).
+# Shown to the user when the model server cannot be reached; the details go to the worker log only.
+ERROR_LLM_UNAVAILABLE = "The language model is unavailable right now; please try again later."
+ERROR_CLIP_TRANSCRIPT_KEY_MISSING = "The job has no transcript snapshot to read."
+ERROR_CLIP_PROPOSAL_INTERNAL = "Unexpected error while proposing clips; see the worker logs."
+LOG_CLIP_PROPOSAL_FAILED = "Clip proposal failed for project %s"
+# Counts only: the log never holds transcript text.
+LOG_CLIP_PROPOSAL_COMPLETED = (
+    "Clip proposal job %s: topics=%d, candidates=%d, clips=%d, discarded=%s, llm_calls=%d, llm_seconds=%.2f"
+)
 
 
 @dataclass(frozen=True)
