@@ -63,6 +63,24 @@ def test_the_whole_transcript_is_returned_with_its_models(client, stored):
     assert [(word["text"], word["aligned"]) for word in body["segments"][1]["words"]] == [("Em", True), ("2024.", False)]
 
 
+def test_each_word_has_its_position_and_no_speaker_yet(client, stored):
+    body = client.get(f"/projects/{stored}/transcript").json()
+
+    words = [word for segment in body["segments"] for word in segment["words"]]
+    assert [(word["position"], word["text"], word["speaker"]) for word in words] == [
+        (0, "Bom", None),
+        (1, "dia.", None),
+        (2, "Em", None),
+        (3, "2024.", None),
+    ]
+
+
+def test_a_time_range_keeps_the_positions_of_the_whole_transcript(client, stored):
+    body = client.get(f"/projects/{stored}/transcript?start=1.8").json()
+
+    assert [word["position"] for word in body["segments"][0]["words"]] == [2, 3]
+
+
 @pytest.mark.parametrize(
     "query, texts",
     [
