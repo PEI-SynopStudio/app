@@ -254,6 +254,21 @@ def test_quotes_are_checked_against_the_accented_transcript_text():
     assert len(result.clips) == 1
 
 
+
+def test_a_quote_with_a_hyphenated_word_split_across_sentences_is_found():
+    items = [
+        Sentence(index=0, first_word=0, last_word=1, start=0.0, end=4.0, text="Isto motiva"),
+        Sentence(index=1, first_word=2, last_word=4, start=4.0, end=8.0, text="-nos a todos."),
+    ]
+
+    result = validate_candidates(
+        [candidate((0, 1), title="«motiva-nos a todos»")], items, [topic(0, 0, 1, items)], OPTIONS
+    )
+
+    assert result.discarded == []
+    assert len(result.clips) == 1
+
+
 def test_a_candidate_that_mostly_repeats_an_accepted_clip_is_discarded_as_duplicate():
     result = validate(candidate((0, 8)), candidate((1, 9)))  # 39 of 44 s shared: 0.89
 
