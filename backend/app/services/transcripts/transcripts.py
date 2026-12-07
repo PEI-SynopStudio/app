@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Optional, Union
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -13,6 +13,8 @@ from app.core.config import (
 from app.database.models import Job, MediaAsset, Project, Transcript, TranscriptSegment, TranscriptWord, User
 from app.schemas import transcript as schema
 from app.schemas import transcript_api
+from app.schemas.clips import Sentence
+from app.services.clips.sentences import build_sentences
 from app.services.projects.projects import get_project
 from app.services.video.playback import MediaNotReadyError
 from app.services.workflow.dispatcher import JobDispatcher
@@ -40,13 +42,12 @@ def read_transcript(
         .options(selectinload(TranscriptSegment.words))
         .order_by(TranscriptSegment.position)
     )
-    if start is not None:
-        query = query.where(TranscriptSegment.end_seconds > start)
-    if end is not None:
-        query = query.where(TranscriptSegment.start_seconds < end)
+    segments = [_segment(segment) for segment in db.scalars(query)]
+    sentences = build_sentences(schema.TranscriptDocument(language=transcript.language, segments=segments))
     return transcript_api.TranscriptResponse(
         **schema.TranscriptMetadata.model_validate(transcript).model_dump(),
-        segments=[_segment(segment) for segment in db.scalars(query)],
+        segments=[segment for segment in segments if _overlaps(segment, start, end)],
+        sentences=[sentence for sentence in sentences if _overlaps(sentence, start, end)],
     )
 
 
@@ -69,6 +70,13 @@ def _latest_transcript(db: Session, project: Project) -> Transcript:
     if transcript is None:
         raise TranscriptNotFoundError(ERROR_TRANSCRIPT_NOT_FOUND.format(project_id=project.id))
     return transcript
+
+
+def _overlaps(
+    item: Union[transcript_api.TranscriptSegmentResponse, Sentence], start: Optional[float], end: Optional[float]
+) -> bool:
+    """Anything that ends after start and begins before end, the same rule the range always used for segments."""
+    return (start is None or item.end > start) and (end is None or item.start < end)
 
 
 def _segment(segment: TranscriptSegment) -> transcript_api.TranscriptSegmentResponse:

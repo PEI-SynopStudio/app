@@ -5,7 +5,7 @@ from typing import Optional
 from pydantic import Field
 
 from app.core.config import SEGMENT_MIN_WORDS
-from app.schemas.clips import Position
+from app.schemas.clips import Position, Sentence
 from app.schemas.transcript import TranscriptMetadata, TranscriptSegment, TranscriptWord
 
 
@@ -23,3 +23,4 @@ class TranscriptSegmentResponse(TranscriptSegment):
 class TranscriptResponse(TranscriptMetadata):
 
     segments: list[TranscriptSegmentResponse]
+    sentences: list[Sentence]
