@@ -909,6 +909,7 @@ class AuditAction(str, Enum):
     CLIP_CREATED = "clip.created"
     CLIP_UPDATED = "clip.updated"
     CLIP_DELETED = "clip.deleted"
+    TRANSCRIPT_WORD_CORRECTED = "transcript.word_corrected"
 
 
 # Project fields copied to the audit log, which outlives the project (MS3 §1.4.3).
