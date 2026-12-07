@@ -333,11 +333,11 @@ function videoStateOf(task: IngestionTask | null, hasPending: boolean, overview:
     return { title: VIDEO.failed, text: jobErrorMessage(job), action: VIDEO_ACTIONS.choose };
   }
   return { title: VIDEO.cancelled, text: null, action: VIDEO_ACTIONS.choose };
+  /*
+  ** The job updated last: the one this tab started, or the one read from the server. 
+  function newest(a: Job | null, b: Job | null): Job | null {
+    if (!a || !b) return a ?? b;
+    return Date.parse(a.updated_at) >= Date.parse(b.updated_at) ? a : b;
+  }
+  */
 }
-/*
-** The job updated last: the one this tab started, or the one read from the server. 
-function newest(a: Job | null, b: Job | null): Job | null {
-  if (!a || !b) return a ?? b;
-  return Date.parse(a.updated_at) >= Date.parse(b.updated_at) ? a : b;
-}
-*/
