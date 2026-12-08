@@ -486,6 +486,11 @@ DIARIZATION_MAX_GAP_SECONDS = 0.5
 PARAMETER_DIARIZATION_MAX_GAP_SECONDS = "diarization_max_gap_seconds"
 PARAMETER_MAX_SPEAKERS = "max_speakers"
 LOG_DIARIZATION_FAILED = "Speaker diarization failed for project %s; the transcript is kept without speakers"
+DEFAULT_DIARIZATION_ENABLED = "false"
+DEFAULT_DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"
+ERROR_DIARIZATION_MODEL_UNAVAILABLE = "The diarization model {model!r} could not be loaded: {details}"
+ERROR_DIARIZATION_FAILED = "The diarization model could not find the speakers: {details}"
+LOG_DIARIZATION_MODEL_UNAVAILABLE = "Diarization model unavailable at start-up; transcripts are kept without speakers"
 
 
 class DiarizationStatusEnum(str, Enum):
@@ -1283,6 +1288,8 @@ class Settings:
     whisper_compute_type: str
     speech_cpu_threads: int
     speech_models_dir: Path
+    diarization_enabled: bool
+    diarization_model: str
     default_language: str
     database_url: str
     database_echo: bool
@@ -1309,6 +1316,7 @@ class Settings:
     llm_base_url: Optional[str]  # None: the profile's value
     llm_model: Optional[str]
     llm_timeout_seconds: Optional[float]
+    hf_token: Optional[str] = field(default=None, repr=False)
 
 
 @lru_cache
@@ -1346,6 +1354,8 @@ def get_settings() -> Settings:
         whisper_compute_type=os.environ.get("WHISPER_COMPUTE_TYPE", DEFAULT_WHISPER_COMPUTE_TYPE),
         speech_cpu_threads=int(os.environ.get("SPEECH_CPU_THREADS", DEFAULT_SPEECH_CPU_THREADS)),
         speech_models_dir=Path(os.environ.get("SPEECH_MODELS_DIR", DEFAULT_SPEECH_MODELS_DIR)),
+        diarization_enabled=os.environ.get("DIARIZATION_ENABLED", DEFAULT_DIARIZATION_ENABLED).lower() == ENV_TRUE_VALUE,
+        diarization_model=os.environ.get("DIARIZATION_MODEL", DEFAULT_DIARIZATION_MODEL),
         default_language=os.environ.get("DEFAULT_LANGUAGE", DEFAULT_LANGUAGE),
         database_url=os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL),
         database_echo=os.environ.get("DATABASE_ECHO", DEFAULT_DATABASE_ECHO).lower() == ENV_TRUE_VALUE,
@@ -1378,4 +1388,5 @@ def get_settings() -> Settings:
         llm_base_url=_optional_env("LLM_BASE_URL"),
         llm_model=_optional_env("LLM_MODEL"),
         llm_timeout_seconds=float(llm_timeout_seconds) if llm_timeout_seconds else None,
+        hf_token=_optional_env("HF_TOKEN"),
     )
