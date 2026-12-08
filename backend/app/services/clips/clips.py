@@ -11,7 +11,6 @@ from app.core.config import (
     ERROR_CLIP_NOT_FOUND,
     ERROR_CLIPS_TRANSCRIPT_NOT_READY,
     ERROR_INVALID_CLIP_ID,
-    SENTENCE_WORD_SEPARATOR,
     ClipStatusEnum,
 )
 from app.database.base import utc_now
@@ -20,6 +19,7 @@ from app.schemas.clip_api import ClipListResponse, ClipResponse, ClipStatusUpdat
 from app.schemas.clips import ClipOptions
 from app.schemas.job import JobStatusResponseSchema
 from app.services.audit.audit import record_audit
+from app.services.clips.sentences import join_words
 from app.services.projects.projects import get_project, require_ingestion_allowed
 from app.services.storage.object_storage import ObjectStorage
 from app.services.transcripts.transcripts import TranscriptNotFoundError, read_transcript
@@ -112,7 +112,7 @@ def _responses(db: Session, clips: List[Clip]) -> List[ClipResponse]:
 
 def _interval(clip: Clip, interval: Dict[str, Any], words: Dict[Tuple[uuid.UUID, int], str]) -> Dict[str, Any]:
     positions = range(interval["first_word"], interval["last_word"] + 1)
-    text = SENTENCE_WORD_SEPARATOR.join(words[(clip.transcript_id, position)] for position in positions)
+    text = join_words(words[(clip.transcript_id, position)] for position in positions)
     return {**interval, "text": text}
 
 

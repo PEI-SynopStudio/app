@@ -9,18 +9,21 @@ import { usePageEnter } from "../../hooks/useMotion";
 import { useProjectIngestion } from "../../hooks/useProjectIngestion";
 import { ApiError, HTTP_STATUS } from "../../lib/api";
 import { forgetPendingUpload, readPendingUpload } from "../../lib/chunkedUpload";
+import { clipJobErrorMessage } from "../../lib/clipErrors";
+import { isJobActive, readClips, type ClipList } from "../../lib/clips";
 import { newestJob, readIngestion, type IngestionOverview, type Job, type JobStatus } from "../../lib/ingestion";
 import { jobErrorMessage } from "../../lib/ingestionErrors";
-import { PATHS, projectVideoPath } from "../../lib/paths";
+import { clipSettingsPath, PATHS, projectClipsPath, projectVideoPath } from "../../lib/paths";
 import {
   deleteProject,
   deleteProjectErrorMessage,
   fetchProject,
   licenseTypeLabel,
   type Project,
+  type ProjectStatus,
 } from "../../lib/projects";
 import { cancelIngestion, type IngestionTask } from "../../lib/uploadManager";
-import { formatDate, formatTime } from "../../lib/utils";
+import { formatDate, formatTime, plural } from "../../lib/utils";
 
 // A job the server is still on: the import has started.
 const ACTIVE_STATUSES: readonly JobStatus[] = ["pending", "queued", "processing"];
@@ -33,7 +36,6 @@ const MESSAGES = {
   loading: "Loading the project…",
   missing: "This project does not exist or has been removed.",
   loadFailed: "The project couldn't be loaded. Check your connection and try again.",
-  noClips: "Clips show up here once the video has been processed.",
 } as const;
 
 const VIDEO = {
@@ -58,11 +60,49 @@ const VIDEO_ACTIONS = {
   choose: "Choose a video",
 } as const;
 
+const CLIPS = {
+  loading: "Loading the clips…",
+  loadFailed: "The clips couldn't be loaded.",
+  generating: "Generating clips",
+  waitingJob: "Waiting for the server to pick it up…",
+  failed: "Generating the clips failed",
+  waitingTranscript: "Waiting for the transcript",
+  waitingTranscriptText: "Clips can be generated once the video has been imported and transcribed.",
+  noMatch: "No clips were proposed",
+  noMatchText: "No moment fit those settings. Try other durations or a broader subject.",
+  none: "No clips yet",
+  noneText: "Choose the durations, subject and format, and the AI proposes clips for you to review.",
+} as const;
+
+const CLIPS_ACTIONS = {
+  follow: "Follow the generation",
+  review: "Review the clips",
+  generate: "Generate clips",
+  again: "Generate again",
+  otherSettings: "Try other settings",
+  settings: "Clip settings",
+  retry: "Try again",
+} as const;
+
 type Load =
   | { status: "loading" }
   | { status: "missing" }
   | { status: "failed" }
   | { status: "ready"; project: Project; overview: IngestionOverview | null };
+
+type ClipsLoad = { status: "loading" } | { status: "failed" } | { status: "ready"; list: ClipList };
+
+interface ClipsAction {
+  label: string;
+  to: string;
+  primary: boolean;
+}
+
+interface ClipsState {
+  title: string;
+  text: string | null;
+  actions: ClipsAction[];
+}
 
 interface VideoState {
   title: string;
@@ -249,14 +289,11 @@ function ProjectView({ project, overview }: ProjectViewProps) {
         </dl>
       </section>
 
-      {/* TODO(api): GET /projects/{id}/clips, with each clip's AI-generated label (FR16). */}
       <section className="detail-section" aria-labelledby="clips-title" data-enter>
         <h2 className="detail-section__title" id="clips-title">
-          Generated clips
+          Clips
         </h2>
-        <div className="empty">
-          <p>{MESSAGES.noClips}</p>
-        </div>
+        <ClipsPanel projectId={project.id} projectStatus={project.status} />
       </section>
 
       <ConfirmDialog
@@ -348,4 +385,114 @@ function videoStateOf(
     return Date.parse(a.updated_at) >= Date.parse(b.updated_at) ? a : b;
   }
   */
+}
+
+interface ClipsPanelProps {
+  projectId: string;
+  projectStatus: ProjectStatus;
+}
+
+/**
+ * Where the project's clips stand (FR09, FR10). Read once: the proposals page is where a running generation is
+ * followed live and the clips reviewed, the settings page where they are generated.
+ */
+function ClipsPanel({ projectId, projectStatus }: ClipsPanelProps) {
+  const [load, setLoad] = useState<ClipsLoad>({ status: "loading" });
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    readClips(projectId, controller.signal).then(
+      (list) => setLoad({ status: "ready", list }),
+      () => {
+        if (!controller.signal.aborted) setLoad({ status: "failed" });
+      },
+    );
+    return () => controller.abort();
+  }, [projectId, version]);
+
+  if (load.status === "loading") {
+    return (
+      <p className="field__hint" aria-busy="true">
+        {CLIPS.loading}
+      </p>
+    );
+  }
+  if (load.status === "failed") {
+    return (
+      <div className="ingestion-status">
+        <p className="ingestion-status__text" role="alert">
+          {CLIPS.loadFailed}
+        </p>
+        <div className="ingestion-status__actions">
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() => {
+              setLoad({ status: "loading" });
+              setVersion((current) => current + 1);
+            }}
+          >
+            {CLIPS_ACTIONS.retry}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const clips = clipsStateOf(projectId, load.list, projectStatus);
+  return (
+    <div className="ingestion-status">
+      <div>
+        <p className="ingestion-status__title">{clips.title}</p>
+        {clips.text && <p className="ingestion-status__text">{clips.text}</p>}
+      </div>
+      <div className="ingestion-status__actions">
+        {clips.actions.map((action) => (
+          <Link
+            key={action.to}
+            to={action.to}
+            className={action.primary ? "btn btn--primary btn--sm" : "btn btn--ghost btn--sm"}
+          >
+            {action.label}
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function clipsStateOf(projectId: string, list: ClipList, projectStatus: ProjectStatus): ClipsState {
+  const { job, clips } = list;
+  const proposals = (label: string, primary: boolean): ClipsAction => ({ label, to: projectClipsPath(projectId), primary });
+  const settings = (label: string, primary: boolean): ClipsAction => ({ label, to: clipSettingsPath(projectId), primary });
+
+  if (job && isJobActive(job)) {
+    const text =
+      job.status === "processing" && job.message ? `${job.message} · ${Math.floor(job.progress)}%` : CLIPS.waitingJob;
+    return { title: CLIPS.generating, text, actions: [proposals(CLIPS_ACTIONS.follow, false)] };
+  }
+  if (clips.length > 0) {
+    const toReview = clips.filter((clip) => clip.status === "proposed").length;
+    const approved = clips.filter((clip) => clip.status === "approved").length;
+    return {
+      title: plural(clips.length, "clip", "clips"),
+      text: `${toReview} to review · ${approved} approved`,
+      actions: [proposals(CLIPS_ACTIONS.review, true), settings(CLIPS_ACTIONS.again, false)],
+    };
+  }
+  if (job?.status === "failed") {
+    return { title: CLIPS.failed, text: clipJobErrorMessage(job), actions: [settings(CLIPS_ACTIONS.retry, true)] };
+  }
+  if (projectStatus !== "transcribed") {
+    return {
+      title: CLIPS.waitingTranscript,
+      text: CLIPS.waitingTranscriptText,
+      actions: [settings(CLIPS_ACTIONS.settings, false)],
+    };
+  }
+  if (job?.status === "completed") {
+    return { title: CLIPS.noMatch, text: CLIPS.noMatchText, actions: [settings(CLIPS_ACTIONS.otherSettings, true)] };
+  }
+  return { title: CLIPS.none, text: CLIPS.noneText, actions: [settings(CLIPS_ACTIONS.generate, true)] };
 }

@@ -134,7 +134,7 @@ The last word of the transcript always ends a sentence. Sentences are numbered f
 | `start` | `start` of the first word |
 | `end` | `end` of the last word |
 | `speaker` | speaker label of the words, or `null` until diarization exists |
-| `text` | the words' `text` joined with one space (faster-whisper words are already stripped) |
+| `text` | the words' `text` joined by `join_words`: one space between words (faster-whisper words are already stripped), none before a word that starts with a hyphen and a letter, so "motiva", "-nos" give "motiva-nos"; a lone "-" and a negative number keep their space |
 
 Sentences are **not stored**. They are recomputed from the transcript with `build_sentences`, which is deterministic: the same transcript always gives the same sentences. Clips store word positions as well as sentence numbers, so they stay valid if the sentence rules change later.
 
@@ -681,6 +681,7 @@ Every function below is pure apart from its LLM calls: no database, no object st
 | --- | --- | --- | --- | --- |
 | `build_sentences` | `services/clips/sentences.py` | Murilo | `(document: TranscriptDocument) -> List[Sentence]` | section 5.1; indexes 0..n-1 with no gaps; every word in exactly one sentence |
 | `format_sentences` | `services/clips/sentences.py` | Murilo | `(sentences: Sequence[Sentence]) -> str` | section 5.2 |
+| `join_words` | `services/clips/sentences.py` | Murilo | `(words: Iterable[str]) -> str` | section 5.1; also joins the clip text of validation (section 9, rule 6) and of `IntervalResponse` (section 14) |
 | `segment_topics` | `services/clips/topics.py` | Murilo | `(llm: LLMClient, sentences: Sequence[Sentence], language: str, report: ProgressCallback) -> List[Topic]` | section 8.1 |
 | `propose_candidates` | `services/clips/candidates.py` | Murilo | `(llm: LLMClient, topic: Topic, sentences: Sequence[Sentence], options: ClipOptions, language: str) -> List[ClipCandidate]` | section 8.2 |
 | `validate_candidates` | `services/clips/validation.py` | David | `(candidates: Sequence[ClipCandidate], sentences: Sequence[Sentence], topics: Sequence[Topic], options: ClipOptions) -> ValidationResult` | section 9 |
@@ -715,7 +716,7 @@ Deterministic Python, no LLM. Candidates are processed in topic order, then in r
 3. **Duration** = sum over the ranges of `sentences[last].end - sentences[first].start`.
 4. **Too long.** While the duration is above `max_duration_seconds` and the clip has more than one sentence, remove the last sentence (a range left empty is removed). Still too long → `too_long`. Any removal adds the warning `duration_adjusted`.
 5. **Too short.** While the duration is below `min_duration_seconds`: add the sentence after the end of the last range if it belongs to the same topic and does not push the duration above the maximum; otherwise add the sentence before the start of the first range under the same conditions; if neither is possible → `too_short`. Any addition adds `duration_adjusted`. The clip therefore always starts and ends on sentence boundaries.
-6. **Fabricated quotes.** Every fragment between quotation marks (`QUOTE_PATTERNS`: `"…"`, `“…”`, `«…»`) in the title or the rationale must appear in the clip's text after normalisation (lower case, collapsed whitespace, punctuation removed at both ends) → otherwise `fabricated_quote`.
+6. **Fabricated quotes.** Every fragment between quotation marks (`QUOTE_PATTERNS`: `"…"`, `“…”`, `«…»`) in the title or the rationale must appear in the clip's text (its sentences' texts joined by `join_words`, section 5.1) after normalisation (lower case, collapsed whitespace, punctuation removed at both ends) → otherwise `fabricated_quote`.
 7. **Context loss.** More than one range after normalisation → warning `context_loss` (FR11): the clip joins parts of the original that are not consecutive.
 8. **Intervals.** One `SourceInterval` per range with `build_intervals`: sentence numbers, `first_word` of the first sentence, `last_word` of the last sentence, `start` and `end` from those words. Exact word times, no padding: padding, if any, is a rendering choice (T4.21).
 9. **Duplicates.** Overlap with an already accepted clip = shared seconds / duration of the shorter clip. At or above `CLIP_DUPLICATE_OVERLAP_RATIO` (0.8) → `duplicate`; the earlier clip is kept.
@@ -873,7 +874,7 @@ All routes require a session and project ownership (`require_project_access`): 4
 
 - `POST` writes the snapshot `clips/{job_id}/transcript.json`: the current transcript from the database (with any correction from T4.9) as a `TranscriptDocument`, word positions unchanged. It is the exact text the AI saw (FR11), and it stays until the project is deleted.
 - `GET /clips` lists clips by `position`; `job` is the latest clip proposal job, so the page shows progress or failure without another request. Progress is pushed on `WS /projects/{project_id}/progress`; the frontend reads `job_type` to tell clip jobs from the others.
-- `IntervalResponse.text` is built from the current words of the transcript (`first_word..last_word`), so a corrected word shows corrected text. The transcript is never rewritten (FR15).
+- `IntervalResponse.text` is built from the current words of the transcript (`first_word..last_word`) with `join_words` (section 5.1), so a corrected word shows corrected text and a hyphenated word stays whole. The transcript is never rewritten (FR15).
 - `PATCH` with the current status changes nothing and writes no audit entry. Any other change sets `reviewed_at` and writes `clip.approved` or `clip.rejected`.
 
 Example `GET /projects/{project_id}/clips`:
@@ -1006,7 +1007,7 @@ Validation and ranking constants (David): `CLIP_DUPLICATE_OVERLAP_RATIO = 0.8`, 
 
 **[Fixed format]** The names are fixed; each constant is added by the task that first uses it (sentences, T4.12, T4.13, T4.15, T4.16a).
 
-`SENTENCE_END_CHARACTERS`, `SENTENCE_ABBREVIATIONS`, `SENTENCE_MAX_PAUSE_SECONDS = 2.0`, `SENTENCE_MAX_WORDS = 60`, `SENTENCE_MAX_SECONDS = 20.0`, `PROMPT_TIMECODE_FORMAT`, `PROMPT_TIMECODE_FORMAT_HOURS`, `PROMPT_SENTENCE_LINE`, `PROMPT_SENTENCE_LINE_NO_SPEAKER`, `TOPIC_WINDOW_SENTENCES = 150`, `TOPIC_WINDOW_OVERLAP_SENTENCES = 20`, `TOPIC_MIN_SECONDS = 60`, `CLIP_MAX_CANDIDATES_PER_TOPIC = 3`, `CLIP_RATING_BATCH_SIZE = 8`, `PROMPT_NOT_SET = "not specified"`, `TABLE_TOPICS`, `TABLE_CLIPS`, `FK_TOPIC_ID`, route constants (`CLIPS_ROUTE_TAG`, `CLIPS_ROUTE`, `CLIP_ROUTE`, `TOPICS_ROUTE`), `ERROR_CLIPS_TRANSCRIPT_NOT_READY`, `ERROR_CLIP_PROPOSAL_ALREADY_RUNNING`, `ERROR_INGESTION_DURING_CLIP_PROPOSAL`, `ERROR_CLIP_NOT_FOUND`, `AUDIT_DETAIL_*` keys used in section 13.
+`SENTENCE_END_CHARACTERS`, `SENTENCE_ABBREVIATIONS`, `SENTENCE_MAX_PAUSE_SECONDS = 2.0`, `SENTENCE_MAX_WORDS = 60`, `SENTENCE_MAX_SECONDS = 20.0`, `SENTENCE_WORD_SEPARATOR = " "`, `WORD_ATTACHED_GAP_PATTERN`, `WORD_ATTACHED_GAP_REPLACEMENT`, `PROMPT_TIMECODE_FORMAT`, `PROMPT_TIMECODE_FORMAT_HOURS`, `PROMPT_SENTENCE_LINE`, `PROMPT_SENTENCE_LINE_NO_SPEAKER`, `TOPIC_WINDOW_SENTENCES = 150`, `TOPIC_WINDOW_OVERLAP_SENTENCES = 20`, `TOPIC_MIN_SECONDS = 60`, `CLIP_MAX_CANDIDATES_PER_TOPIC = 3`, `CLIP_RATING_BATCH_SIZE = 8`, `PROMPT_NOT_SET = "not specified"`, `TABLE_TOPICS`, `TABLE_CLIPS`, `FK_TOPIC_ID`, route constants (`CLIPS_ROUTE_TAG`, `CLIPS_ROUTE`, `CLIP_ROUTE`, `TOPICS_ROUTE`), `ERROR_CLIPS_TRANSCRIPT_NOT_READY`, `ERROR_CLIP_PROPOSAL_ALREADY_RUNNING`, `ERROR_INGESTION_DURING_CLIP_PROPOSAL`, `ERROR_CLIP_NOT_FOUND`, `AUDIT_DETAIL_*` keys used in section 13.
 
 `.env.example` gains `LLM_PROFILE`, `LLM_CONFIG_FILE`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_API_KEY=` (empty), `LLM_LOG_CONTENT=false`, `CLIP_RANKING_ENABLED=false`.
 

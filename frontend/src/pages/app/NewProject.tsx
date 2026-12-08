@@ -10,6 +10,7 @@ import { VideoRangeField } from "../../components/VideoRangeField";
 import { VideoSourceField, type VideoSource } from "../../components/VideoSourceField";
 import { DEFAULT_CAPTIONS, LANGUAGES, type AspectRatio, type CaptionSettings, type Language } from "../../data/options";
 import { usePageEnter } from "../../hooks/useMotion";
+import { CLIP_TOPIC_MAX_LENGTH } from "../../lib/clips";
 import { shake, useGSAP } from "../../lib/gsap";
 import { projectVideoPath } from "../../lib/paths";
 import {
@@ -176,8 +177,8 @@ export function NewProject() {
             maxLength={PROJECT_DESCRIPTION_MAX_LENGTH}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
-            placeholder="Optional — context that helps choose the best moments."
-            hint={`${description.length}/${PROJECT_DESCRIPTION_MAX_LENGTH}`}
+            placeholder="Optional — what the clips should focus on, e.g. the speaker's points on public transport."
+            hint={`${description.length}/${PROJECT_DESCRIPTION_MAX_LENGTH} · Up to ${CLIP_TOPIC_MAX_LENGTH} characters, it is suggested as the clips' subject.`}
           />
           <SelectField
             label="Spoken language"

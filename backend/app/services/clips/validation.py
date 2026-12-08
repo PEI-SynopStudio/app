@@ -8,7 +8,6 @@ from app.core.config import (
     FIRST_POSITION,
     QUOTE_EDGE_PUNCTUATION_PATTERN,
     QUOTE_PATTERNS,
-    SENTENCE_WORD_SEPARATOR,
     TEXT_WHITESPACE_PATTERN,
     TEXT_WHITESPACE_REPLACEMENT,
     TRANSCRIPT_TIME_DECIMALS,
@@ -26,6 +25,7 @@ from app.schemas.clips import (
     Topic,
     ValidationResult,
 )
+from app.services.clips.sentences import join_words
 
 _QUOTES = tuple(re.compile(pattern) for pattern in QUOTE_PATTERNS)
 _QUOTE_EDGES = re.compile(QUOTE_EDGE_PUNCTUATION_PATTERN)
@@ -190,9 +190,7 @@ def _sentence_count(ranges: Sequence[SentenceRange]) -> int:
 
 def _text(ranges: Sequence[SentenceRange], sentences: Sequence[Sentence]) -> str:
     """The words the clip plays, in play order."""
-    return SENTENCE_WORD_SEPARATOR.join(
-        sentences[index].text for item in ranges for index in range(item.first, item.last + 1)
-    )
+    return join_words(sentences[index].text for item in ranges for index in range(item.first, item.last + 1))
 
 
 def _quotes_found(candidate: ClipCandidate, text: str) -> bool:

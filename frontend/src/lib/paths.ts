@@ -72,3 +72,19 @@ export function projectPath(projectId: string): string {
 export function projectVideoPath(projectId: string): string {
   return `${projectPath(projectId)}/video`;
 }
+
+
+/** A project's clip proposals: each clip with the part of the original it comes from (FR10, FR11). */
+export function projectClipsPath(projectId: string): string {
+  return `${projectPath(projectId)}/clips`;
+}
+
+/** The settings of a new clip generation: durations, subject, audience and format (FR09). */
+export function clipSettingsPath(projectId: string): string {
+  return `${projectClipsPath(projectId)}/new`;
+}
+
+/** The editor of one clip (T4.19). */
+export function clipEditorPath(projectId: string, clipId: string): string {
+  return `${projectClipsPath(projectId)}/${clipId}/edit`;
+}

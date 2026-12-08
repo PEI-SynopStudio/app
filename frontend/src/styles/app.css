@@ -1397,7 +1397,7 @@
 /* ---------- Format ---------- */
 .formats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--format-columns, 4), minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -1666,4 +1666,261 @@
 .video-player__wave {
   height: 56px;
   cursor: pointer;
+}
+
+/* ---------- Clip settings ---------- */
+.duration-field {
+  display: grid;
+  gap: 12px;
+}
+
+.duration-field__inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* ---------- Proposals player ---------- */
+.proposal-player {
+  display: grid;
+  gap: 10px;
+}
+
+.proposal-player__now {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.proposal-player__time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+
+/* ---------- Clip proposals ---------- */
+.proposal {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  transition:
+    border-color var(--dur-quick) var(--ease-out),
+    box-shadow var(--dur-quick) var(--ease-out);
+}
+
+.proposal.is-playing {
+  border-color: var(--c-accent);
+  box-shadow: 0 0 0 1px var(--c-accent);
+}
+
+.proposal[data-status="rejected"] {
+  background: var(--fill);
+}
+
+.proposal[data-status="rejected"] .proposal__title,
+.proposal[data-status="rejected"] .proposal__text {
+  color: var(--muted);
+}
+
+.proposal__header {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.proposal__index {
+  flex: none;
+  padding-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--subtle);
+}
+
+.proposal__heading {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.proposal__title {
+  font-size: 1.0625rem;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.proposal__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.proposal__meta .badge {
+  color: var(--fg);
+}
+
+.proposal__scores {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--subtle);
+}
+
+.proposal__label {
+  margin-bottom: 4px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--subtle);
+}
+
+.proposal__why {
+  font-size: 0.9375rem;
+}
+
+.proposal__warnings {
+  display: grid;
+  gap: 6px;
+}
+
+.proposal__warnings li {
+  padding: 8px 12px;
+  font-size: 0.8125rem;
+  border-left: 2px solid var(--c-accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--accent-soft);
+}
+
+.proposal__warnings li[data-warning="duration_adjusted"] {
+  border-left-color: var(--line-strong);
+  background: var(--fill);
+  color: var(--muted);
+}
+
+.proposal__sources {
+  display: grid;
+  gap: 12px;
+}
+
+.proposal__source {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.proposal__source-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.proposal__source-time {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.proposal__text {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.proposal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.proposal__actions-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Review status of a clip: the accent dot marks what still needs the user. */
+.badge--clip-proposed::before {
+  background: var(--c-accent);
+}
+
+.proposal__meta .badge--clip-approved {
+  border-color: var(--fg);
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.proposal__meta .badge--clip-rejected {
+  color: var(--muted);
+}
+
+.badge--clip-rejected::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+/* AI-generated text (FR16). */
+.badge--ai {
+  border-style: dashed;
+}
+
+.badge--ai::before {
+  display: none;
+}
+
+/* ---------- Proposals page ---------- */
+.proposals__intro {
+  display: grid;
+  gap: 10px;
+}
+
+.proposals__request {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.proposals {
+  display: grid;
+  grid-template-columns: minmax(320px, 5fr) minmax(0, 7fr);
+  align-items: start;
+  gap: 28px;
+}
+
+.proposals__player {
+  position: sticky;
+  top: calc(var(--header-h) + 16px);
+  display: grid;
+  gap: 12px;
+}
+
+.proposals__list {
+  display: grid;
+  gap: 16px;
+}
+
+@media (max-width: 1099px) {
+  .proposals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .proposals__player {
+    position: static;
+  }
 }

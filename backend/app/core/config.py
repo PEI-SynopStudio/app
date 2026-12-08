@@ -1163,6 +1163,10 @@ SENTENCE_MAX_PAUSE_SECONDS = 2.0
 SENTENCE_MAX_WORDS = 60
 SENTENCE_MAX_SECONDS = 20.0
 SENTENCE_WORD_SEPARATOR = " "
+# Whisper gives the hyphenated part of a word as a word of its own ("motiva", "-nos"): no separator before it.
+# A lone "-" (a dash between words) and a negative number ("-5") keep their space.
+WORD_ATTACHED_GAP_PATTERN = r" (?=-[^\W\d_])"
+WORD_ATTACHED_GAP_REPLACEMENT = ""
 PROMPT_TIMECODE_FORMAT = "{minutes:02d}:{seconds:02d}"
 PROMPT_TIMECODE_FORMAT_HOURS = "{hours}:{minutes:02d}:{seconds:02d}"
 PROMPT_SENTENCE_LINE = "[{index}] ({start}, {duration}s) {speaker}: {text}"
