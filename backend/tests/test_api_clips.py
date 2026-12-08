@@ -9,7 +9,6 @@ from app.database.models import AuditLog, Job, Transcript, TranscriptWord
 from app.main import app
 from app.schemas.clips import ClipOptions
 from app.schemas.job import ClipProposalParams, IngestionParams
-from app.schemas.transcript import TranscriptDocument
 from app.services.auth.auth import actor_hash
 from app.services.storage.object_storage import get_object_storage
 from app.services.workflow.jobs import ClipProposalAlreadyRunningError, apply_job_event, create_ingestion_job
@@ -57,7 +56,7 @@ def test_requesting_clips_queues_a_job_with_a_snapshot_of_the_transcript(client,
     assert request.parameters == ClipProposalParams(transcript_id=transcript.id, options=ClipOptions(**CLIPS_BODY))
     assert request.transcript_key == f"clips/{body['job_id']}/transcript.json"
     snapshot = object_storage.objects[(project_id, request.transcript_key)]
-    assert TranscriptDocument.model_validate_json(snapshot) == document()
+    assert snapshot == document().model_dump_json().encode()
     assert db.get(Job, uuid.UUID(body["job_id"])).media_asset_id == transcript.media_asset_id
 
 

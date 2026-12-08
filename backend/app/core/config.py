@@ -942,6 +942,7 @@ class AuditAction(str, Enum):
     CLIP_CREATED = "clip.created"
     CLIP_UPDATED = "clip.updated"
     CLIP_DELETED = "clip.deleted"
+    TRANSCRIPT_WORD_CORRECTED = "transcript.word_corrected"
     TRANSCRIPT_SPEAKER_RENAMED = "transcript.speaker_renamed"
 
 
@@ -1256,6 +1257,16 @@ CLIP_REVIEW_AUDIT_ACTIONS = {
     ClipStatusEnum.APPROVED: AuditAction.CLIP_APPROVED,
     ClipStatusEnum.REJECTED: AuditAction.CLIP_REJECTED,
 }
+
+
+# --- Transcript corrections (T4.9; FR18) ---
+TRANSCRIPT_WORD_ROUTE = "/{project_id}/transcript/words/{position}"
+TRANSCRIPT_WORD_MAX_LENGTH = 100
+TRANSCRIPT_WORD_PATTERN = r"^\S+$"
+ERROR_TRANSCRIPT_WORD_NOT_FOUND = "The transcript of project {project_id} has no word at position {position}."
+AUDIT_DETAIL_WORD_POSITION = "word_position"
+AUDIT_DETAIL_OLD_TEXT = "old_text"
+AUDIT_DETAIL_NEW_TEXT = "new_text"
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:
