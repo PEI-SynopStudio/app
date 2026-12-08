@@ -483,6 +483,9 @@ SPEAKER_LABEL_FORMAT = "SPEAKER_{number:02d}"
 SPEAKER_LABEL_PATTERN = r"^SPEAKER_\d{2}$"
 SPEAKER_LABEL_MAX_LENGTH = 16
 DIARIZATION_MAX_GAP_SECONDS = 0.5
+PARAMETER_DIARIZATION_MAX_GAP_SECONDS = "diarization_max_gap_seconds"
+PARAMETER_MAX_SPEAKERS = "max_speakers"
+LOG_DIARIZATION_FAILED = "Speaker diarization failed for project %s; the transcript is kept without speakers"
 
 
 class DiarizationStatusEnum(str, Enum):
