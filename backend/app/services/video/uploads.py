@@ -1,5 +1,6 @@
 import math
 import os
+import unicodedata
 import uuid
 from datetime import timedelta
 from pathlib import Path, PurePosixPath
@@ -12,8 +13,10 @@ from app.core.config import (
     ALLOWED_UPLOAD_MIME_TYPES,
     AUDIT_DETAIL_FILE_NAME,
     AUDIT_DETAIL_SIZE_BYTES,
+    CONTROL_CHARACTER_CATEGORY,
     ERROR_CHUNK_INDEX_OUT_OF_RANGE,
     ERROR_CHUNK_SIZE_MISMATCH,
+    ERROR_FILE_NAME_CONTROL_CHARACTERS,
     ERROR_INVALID_UPLOAD_ID,
     ERROR_UNSUPPORTED_EXTENSION,
     ERROR_UNSUPPORTED_MIME_TYPE,
@@ -160,6 +163,8 @@ def purge_expired_uploads(db: Session, object_storage: ObjectStorage) -> int:
 
 def _check_declared_file(file_name: str, size_bytes: int, content_type: Optional[str]) -> str:
     """Return the lower-case extension, or raise ValueError; the content itself is inspected during ingestion."""
+    if any(unicodedata.category(character) == CONTROL_CHARACTER_CATEGORY for character in file_name):
+        raise ValueError(ERROR_FILE_NAME_CONTROL_CHARACTERS)
     settings = get_settings()
     extension = Path(file_name).suffix.lower().lstrip(EXTENSION_SEPARATOR)
     if extension not in settings.allowed_extensions:

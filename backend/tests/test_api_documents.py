@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from app.core.config import AuditAction, get_settings
+from app.core.config import ERROR_FILE_NAME_CONTROL_CHARACTERS, AuditAction, get_settings
 from app.database.models import AuditLog, ProjectDocument
 from app.main import app
 from app.services.storage.object_storage import get_object_storage
@@ -157,3 +157,37 @@ def test_documents_of_an_unknown_project_are_not_found(client):
 def test_an_unknown_or_invalid_document_id_is_reported(client, project_id):
     assert client.delete(f"{documents_url(project_id)}/{uuid.uuid4()}").status_code == 404
     assert client.delete(f"{documents_url(project_id)}/not-a-uuid").status_code == 422
+
+
+# Names that try to escape the project folder or pass for HTML or a device: kept as text, never used as a key.
+STORED_FILE_NAMES = {
+    "parent-folders": "../../etc/passwd.pdf",
+    "windows-path": "..\\..\\Windows\\System32\\slides.pdf",
+    "absolute-path": "/etc/cron.d/slides.pdf",
+    "html": "<script>alert(1)</script>.pdf",
+    "windows-device": "CON.pdf",
+}
+# A name with control characters, which can fake lines in logs: refused at once. A NUL byte is not listed: the
+# test client sends it as %00, so it never reaches the server.
+REFUSED_FILE_NAMES = {
+    "terminal-escape": "\x1b[31mslides.pdf",
+}
+
+
+@pytest.mark.parametrize("file_name", STORED_FILE_NAMES.values(), ids=STORED_FILE_NAMES.keys())
+def test_a_malicious_file_name_never_reaches_a_storage_key(client, project_id, object_storage, file_name):
+    # T4.29: the file is stored under the document's own ID; the name is only kept as text.
+    response = upload(client, project_id, (file_name, b"%PDF-1.7 slides", "application/pdf"))
+
+    assert response.status_code == 201
+    assert list(object_storage.objects) == [(project_id, f"documents/{response.json()['id']}.pdf")]
+
+
+@pytest.mark.parametrize("file_name", REFUSED_FILE_NAMES.values(), ids=REFUSED_FILE_NAMES.keys())
+def test_a_file_name_with_control_characters_is_refused(client, project_id, object_storage, db, file_name):
+    response = upload(client, project_id, (file_name, b"%PDF-1.7 slides", "application/pdf"))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == ERROR_FILE_NAME_CONTROL_CHARACTERS
+    assert object_storage.objects == {}
+    assert document_count(db) == 0

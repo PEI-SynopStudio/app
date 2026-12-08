@@ -29,6 +29,7 @@ jobs:
         # the real-LLM tests (marker llm) never run in CI.
         run: >
           docker compose run --rm -T
+          -v ./keycloak/import:/realm:ro -e TEST_REALM_FILE=/realm/synopstudio-realm.json
           -e TEST_DATABASE_URL=postgresql+psycopg2://pei:pei@postgres:5432/pei_test
           -e TEST_RABBITMQ_URL=amqp://pei:pei@rabbitmq:5672/
           -e TEST_S3_ENDPOINT_URL=http://seaweedfs:8333
@@ -36,6 +37,12 @@ jobs:
           && python -m pytest -q -rs -p no:cacheprovider -m 'not llm'
           --ignore=tests/test_llm_real.py --ignore=tests/test_download.py
           --deselect tests/test_sources.py::test_probe_remote_video_reads_real_metadata"
+
+      - name: Audit the Python dependencies
+        # Installed only in this throwaway container, so it checks exactly the packages of the backend image.
+        run: >
+          docker compose run --rm -T --no-deps backend sh -c
+          "pip install -q --root-user-action=ignore pip-audit && pip-audit --progress-spinner off"
 
       - name: Service logs on failure
         if: failure()
@@ -59,6 +66,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit the dependencies
+        run: npm audit --audit-level=high
+
       - name: Build
         run: npm run build
 
@@ -68,19 +78,28 @@ jobs:
   stack:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Validate Compose
         run: docker compose config --quiet
 
+      - name: Only Traefik is reachable from other machines
+        # Production file alone, then with the development override: every other port is bound to 127.0.0.1.
+        run: |
+          docker compose -f docker-compose.yml config --format json | python3 .github/scripts/check_published_ports.py
+          docker compose config --format json | python3 .github/scripts/check_published_ports.py
+
+      - name: Create the development certificate
+        run: sh traefik/generate-dev-cert.sh
+
       - name: Build the images
         run: docker compose build
 
       - name: Start the stack
-        env:
-          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
-          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: docker compose up -d
 
       - name: Health check
@@ -91,3 +110,32 @@ jobs:
           done
           docker compose logs
           exit 1
+
+      - name: HTTPS checks
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost/)" = "301 https://localhost/" \
+            || { echo "HTTP is not redirected to HTTPS"; exit 1; }
+          # SECLEVEL=0 lets this client offer TLS 1.0 and 1.1, so the refusal comes from Traefik.
+          for version in tls1 tls1_1; do
+            echo | openssl s_client -connect localhost:443 -servername localhost -$version -cipher 'DEFAULT@SECLEVEL=0' 2>&1 \
+              | grep -q 'alert protocol version' || { echo "$version was not refused"; exit 1; }
+          done
+          for version in tls1_2 tls1_3; do
+            echo | openssl s_client -connect localhost:443 -servername localhost -$version 2>&1 \
+              | grep -q 'Protocol *: *TLSv1\.[23]' || { echo "$version was not accepted"; exit 1; }
+          done
+
+      - name: Wait for Keycloak
+        run: docker compose up -d --wait keycloak traefik backend
+
+      - name: Sign-in lockout on the running stack
+        # traefik.enable=false: otherwise Traefik takes this test container for a second backend.
+        run: >
+          docker compose run --rm -T --no-deps -l traefik.enable=false
+          -v ./keycloak/import:/realm:ro -v ./traefik/certs/local.crt:/certs/local.crt:ro
+          -e TEST_REALM_FILE=/realm/synopstudio-realm.json -e TEST_TLS_CA_FILE=/certs/local.crt
+          -e TEST_PUBLIC_URL=https://localhost -e TEST_PUBLIC_ADDRESS=172.30.0.10
+          -e TEST_DATABASE_URL=postgresql+psycopg2://pei:pei@postgres:5432/pei_test
+          backend sh -c "pip install -q --root-user-action=ignore -r requirements-dev.txt
+          && python -m pytest -q -p no:cacheprovider -m 'not llm' --ignore=tests/test_llm_real.py
+          tests/test_security_lockout.py"

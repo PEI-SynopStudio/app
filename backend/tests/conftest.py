@@ -22,6 +22,7 @@ if str(backend_root) not in sys.path:
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "llm: needs a real LLM server; runs only when TEST_LLM_PROFILE is set")
+    config.addinivalue_line("markers", "stack: needs the stack behind Traefik; runs only when TEST_PUBLIC_URL is set")
 
 SAMPLE_FPS = 25
 SAMPLE_RATE = 48000
