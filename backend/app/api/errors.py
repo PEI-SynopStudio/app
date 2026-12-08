@@ -12,6 +12,7 @@ from app.core.config import (
 from app.core.exceptions import JobDispatchError, JobNotFoundError, ConflictError, DomainValidationError
 from app.services.auth.identity_provider import IdentityProviderError
 from app.services.clips.clips import ClipNotFoundError, ClipsTranscriptNotReadyError
+from app.services.clips.renders import ClipNotApprovedError
 from app.services.projects.documents import DocumentNotFoundError
 from app.services.projects.projects import LicenceNotConfirmedError, ProjectBusyError, ProjectNotFoundError
 from app.services.storage.object_storage import ObjectStorageError
@@ -24,6 +25,7 @@ from app.services.video.playback import MediaNotReadyError
 from app.services.video.uploads import UploadIncompleteError, UploadNotFoundError
 from app.services.workflow.jobs import (
     ClipProposalAlreadyRunningError,
+    ClipRenderAlreadyRunningError,
     IngestionAlreadyRunningError,
     TranscriptionAlreadyRunningError,
 )
@@ -42,6 +44,8 @@ SERVICE_ERRORS = (
     IngestionAlreadyRunningError,
     TranscriptionAlreadyRunningError,
     ClipProposalAlreadyRunningError,
+    ClipRenderAlreadyRunningError,
+    ClipNotApprovedError,
     ClipsTranscriptNotReadyError,
     JobNotFoundError,
     JobDispatchError,
@@ -80,6 +84,8 @@ def http_error(exc: Exception) -> HTTPException:
             IngestionAlreadyRunningError,
             TranscriptionAlreadyRunningError,
             ClipProposalAlreadyRunningError,
+            ClipRenderAlreadyRunningError,
+            ClipNotApprovedError,
             ClipsTranscriptNotReadyError,
             TranscriptAlreadyExistsError,
             UploadIncompleteError,

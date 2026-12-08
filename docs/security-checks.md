@@ -8,8 +8,8 @@ Each check runs automatically: the pytest ones with the backend tests, the rest 
 
 | # | Check | Where | Result |
 | --- | --- | --- | --- |
-| 1 | Every API route answers 401 without a session, except the public ones (§2) | `tests/test_security_routes.py` | Pass: 28 routes |
-| 2 | Every route of a project answers 404 "Project not found" for another user's project, as for a missing one | `tests/test_security_routes.py` | Pass: 23 routes |
+| 1 | Every API route answers 401 without a session, except the public ones (§2) | `tests/test_security_routes.py` | Pass: 30 routes |
+| 2 | Every route of a project answers 404 "Project not found" for another user's project, as for a missing one | `tests/test_security_routes.py` | Pass: 25 routes |
 | 3 | The progress WebSocket closes with 4401 without a session and 4404 for another user's project | `tests/test_progress_ws.py` | Pass |
 | 4 | Wrong file type refused before the upload (extension, MIME type) | `tests/test_api_uploads.py`, `tests/test_api_documents.py` | Pass |
 | 5 | Corrupted video (renamed text file, real video cut in half): the ingestion job fails with `corrupted_media` | `tests/test_api_uploads.py` | Pass |

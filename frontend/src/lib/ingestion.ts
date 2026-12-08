@@ -50,6 +50,7 @@ export type JobStep =
   | "proposing_clips"
   | "validating_clips"
   | "ranking_clips"
+  | "rendering_clip"
   | "persisting_results"
   | "cleaning_up"
   | "finished";
@@ -73,7 +74,7 @@ export type JobErrorCode =
 export interface Job {
   job_id: string;
   project_id: string;
-  job_type: "ingestion" | "transcription" | "clip_proposal";
+  job_type: "ingestion" | "transcription" | "clip_proposal" | "clip_render";
   status: JobStatus;
   step: JobStep | null;
   step_progress: number;

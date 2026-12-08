@@ -59,9 +59,10 @@ def review(
     body: ClipStatusUpdate,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    object_storage: ObjectStorage = Depends(get_object_storage),
 ):
     try:
-        return review_clip(db, project_id, clip_id, body, actor=user)
+        return review_clip(db, object_storage, project_id, clip_id, body, actor=user)
     except SERVICE_ERRORS as exc:
         raise http_error(exc) from exc
 
