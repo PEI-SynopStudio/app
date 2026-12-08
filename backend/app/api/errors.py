@@ -18,6 +18,7 @@ from app.services.storage.object_storage import ObjectStorageError
 from app.services.transcripts.transcripts import (
     TranscriptAlreadyExistsError,
     TranscriptNotFoundError,
+    TranscriptSpeakerNotFoundError,
     TranscriptWordNotFoundError,
 )
 from app.services.video.playback import MediaNotReadyError
@@ -53,6 +54,7 @@ SERVICE_ERRORS = (
     TranscriptNotFoundError,
     TranscriptAlreadyExistsError,
     TranscriptWordNotFoundError,
+    TranscriptSpeakerNotFoundError,
 )
 
 
@@ -69,6 +71,7 @@ def http_error(exc: Exception) -> HTTPException:
             DocumentNotFoundError,
             TranscriptNotFoundError,
             TranscriptWordNotFoundError,
+            TranscriptSpeakerNotFoundError,
         ),
     ):
         code = status.HTTP_404_NOT_FOUND

@@ -4,20 +4,33 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import (
+    AUDIT_DETAIL_NEW_NAME,
     AUDIT_DETAIL_NEW_TEXT,
+    AUDIT_DETAIL_OLD_NAME,
     AUDIT_DETAIL_OLD_TEXT,
+    AUDIT_DETAIL_SPEAKER_LABEL,
     AUDIT_DETAIL_TRANSCRIPT_ID,
     AUDIT_DETAIL_WORD_POSITION,
     ERROR_MEDIA_NOT_READY,
     ERROR_TRANSCRIPT_ALREADY_EXISTS,
     ERROR_TRANSCRIPT_NOT_FOUND,
     ERROR_TRANSCRIPT_RANGE,
+    ERROR_TRANSCRIPT_SPEAKER_NOT_FOUND,
     ERROR_TRANSCRIPT_WORD_NOT_FOUND,
     SENTENCE_WORD_SEPARATOR,
     AuditAction,
     MediaAssetStatus,
 )
-from app.database.models import Job, MediaAsset, Project, Transcript, TranscriptSegment, TranscriptWord, User
+from app.database.models import (
+    Job,
+    MediaAsset,
+    Project,
+    Transcript,
+    TranscriptSegment,
+    TranscriptSpeaker,
+    TranscriptWord,
+    User,
+)
 from app.schemas import transcript as schema
 from app.schemas import transcript_api
 from app.schemas.clips import Sentence
@@ -38,6 +51,10 @@ class TranscriptAlreadyExistsError(Exception):
 
 
 class TranscriptWordNotFoundError(LookupError):
+    pass
+
+
+class TranscriptSpeakerNotFoundError(LookupError):
     pass
 
 
@@ -117,6 +134,44 @@ def correct_word(
         word.segment.text = SENTENCE_WORD_SEPARATOR.join(other.text for other in word.segment.words)
         db.commit()
     return _word(word)
+
+
+# Name one speaker of the transcript; its label stays, because words and sentences point to it.
+# Source: T4.9 (MS4); docs/speaker-contract.md §11–12; FR18 (audit trail).
+def rename_speaker(
+    db: Session,
+    project_id: str,
+    label: str,
+    rename: transcript_api.TranscriptSpeakerRename,
+    actor: Optional[User] = None,
+) -> transcript_api.TranscriptSpeakerResponse:
+    """Changes only the name, never the words, the stored files or the clips; the same name again records nothing."""
+    project = get_project(db, project_id)
+    transcript = _latest_transcript(db, project)
+    query = (
+        select(TranscriptSpeaker)
+        .where(TranscriptSpeaker.transcript_id == transcript.id, TranscriptSpeaker.label == label)
+        .with_for_update()
+    )
+    speaker = db.scalars(query).first()
+    if speaker is None:
+        raise TranscriptSpeakerNotFoundError(ERROR_TRANSCRIPT_SPEAKER_NOT_FOUND.format(project_id=project_id, label=label))
+    if speaker.name != rename.name:
+        record_audit(
+            db,
+            project.id,
+            AuditAction.TRANSCRIPT_SPEAKER_RENAMED,
+            {
+                AUDIT_DETAIL_TRANSCRIPT_ID: str(transcript.id),
+                AUDIT_DETAIL_SPEAKER_LABEL: label,
+                AUDIT_DETAIL_OLD_NAME: speaker.name,
+                AUDIT_DETAIL_NEW_NAME: rename.name,
+            },
+            actor=actor,
+        )
+        speaker.name = rename.name
+        db.commit()
+    return transcript_api.TranscriptSpeakerResponse.model_validate(speaker)
 
 
 def _latest_transcript(db: Session, project: Project) -> Transcript:

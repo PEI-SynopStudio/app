@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config import SEGMENT_MIN_WORDS, TRANSCRIPT_WORD_MAX_LENGTH, TRANSCRIPT_WORD_PATTERN, DiarizationStatusEnum
 from app.schemas.clips import Position, Sentence, _StrictModel
+from app.schemas.project import SpeakerName
 from app.schemas.transcript import Count, SpeakerLabel, TranscriptMetadata, TranscriptSegment, TranscriptWord
 
 
@@ -45,3 +46,11 @@ class TranscriptWordCorrection(_StrictModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     text: str = Field(max_length=TRANSCRIPT_WORD_MAX_LENGTH, pattern=TRANSCRIPT_WORD_PATTERN)
+
+
+class TranscriptSpeakerRename(_StrictModel):
+    """Only the name: the label stays, because words and sentences point to it."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: SpeakerName
