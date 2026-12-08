@@ -1,4 +1,5 @@
-from typing import Dict, List, Optional, Tuple
+from pathlib import PurePosixPath
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,6 +14,9 @@ from app.core.config import (
     ERROR_MEDIA_NOT_READY,
     JOB_ACTIVE_STATUSES,
     JSON_DUMP_MODE,
+    RENDER_CONTENT_TYPE,
+    RENDER_DOWNLOAD_NAME,
+    RENDER_FILE_KEY_FIELD,
     RENDER_MIN_PADDING_SECONDS,
     RENDER_PADDING_PAUSE_SHARE,
     RENDER_PADDING_SECONDS,
@@ -21,12 +25,13 @@ from app.core.config import (
     ClipStatusEnum,
     JobTypeEnum,
     MediaAssetStatus,
+    get_settings,
 )
 from app.database.models import Clip, ClipRender, Job, MediaAsset, Transcript, TranscriptWord, User
 from app.schemas.clips import SourceInterval
 from app.schemas.job import ClipRenderParams, JobRequestMessage, JobStatusResponseSchema
 from app.schemas.render import RenderPart
-from app.schemas.render_api import ClipRenderResponse
+from app.schemas.render_api import ClipRenderResponse, RenderedFileResponse
 from app.services.audit.audit import record_audit
 from app.services.clips.clips import _find_clip
 from app.services.projects.projects import get_project, require_ingestion_allowed
@@ -153,18 +158,35 @@ def _neighbour_words(
     return {position: (start, end) for position, start, end in db.execute(query)}
 
 
-def read_clip_render(db: Session, project_id: str, clip_id: str) -> ClipRenderResponse:
-    """A clip never rendered has no job and no files; files are only listed while the clip is approved as rendered."""
+def read_clip_render(db: Session, object_storage: ObjectStorage, project_id: str, clip_id: str) -> ClipRenderResponse:
+    """A clip never rendered has no job and no files; files are only listed while the clip is approved as rendered.
+
+    Each file comes with signed, temporary links (MS3 §1.1.6), to play it and to download it.
+    """
     clip = _find_clip(db, get_project(db, project_id), clip_id)
     render = db.get(ClipRender, clip.id)
     if render is None:
-        return ClipRenderResponse(clip_id=clip.id, job=None, files=[], parts=[], rendered_at=None)
+        return ClipRenderResponse(
+            clip_id=clip.id, job=None, files=[], parts=[], rendered_at=None, expires_in_seconds=None
+        )
     job = db.get(Job, render.job_id) if render.job_id is not None else None
     current = clip.status == ClipStatusEnum.APPROVED and render.intervals == clip.intervals and render.files
+    expires = get_settings().s3_signed_url_ttl_seconds
     return ClipRenderResponse(
         clip_id=clip.id,
         job=JobStatusResponseSchema.model_validate(job) if job is not None else None,
-        files=render.files if current else [],
+        files=[_linked(object_storage, clip, file, expires) for file in render.files] if current else [],
         parts=render.parts if current else [],
         rendered_at=render.rendered_at if current else None,
+        expires_in_seconds=expires if current else None,
+    )
+
+
+def _linked(object_storage: ObjectStorage, clip: Clip, file: Dict[str, Any], expires: int) -> RenderedFileResponse:
+    project_id, key = str(clip.project_id), file[RENDER_FILE_KEY_FIELD]
+    name = RENDER_DOWNLOAD_NAME.format(number=clip.position + 1, file=PurePosixPath(key).name)
+    return RenderedFileResponse(
+        **file,
+        url=object_storage.signed_url(project_id, key, RENDER_CONTENT_TYPE, expires),
+        download_url=object_storage.signed_url(project_id, key, RENDER_CONTENT_TYPE, expires, download_name=name),
     )

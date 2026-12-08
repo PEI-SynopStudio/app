@@ -67,6 +67,10 @@ def test_an_approved_clip_is_rendered_end_to_end_within_100_ms_of_its_intervals(
     assert (body["job"]["status"], body["job"]["progress"]) == ("completed", 100.0)
     assert [file["aspect_ratio"] for file in body["files"]] == ["16:9", "9:16"]
     assert all("key" not in file for file in body["files"])
+    landscape = body["files"][0]
+    assert landscape["url"].endswith("landscape.mp4?type=video/mp4&expires=3600")
+    assert landscape["download_url"].endswith("&download=clip-1-landscape.mp4")
+    assert body["expires_in_seconds"] == 3600
     [interval] = [SourceInterval.model_validate(item) for item in clip.intervals]
     [part] = body["parts"]
     assert interval.start - TRACEABILITY_SECONDS <= part["start"] <= interval.start
@@ -83,7 +87,9 @@ def test_a_clip_never_rendered_has_no_job_and_no_files(client, approved):
 
     body = client.get(render_url(clip)).json()
 
-    assert body == {"clip_id": str(clip.id), "job": None, "files": [], "parts": [], "rendered_at": None}
+    assert body == {
+        "clip_id": str(clip.id), "job": None, "files": [], "parts": [], "rendered_at": None, "expires_in_seconds": None
+    }
 
 
 def test_rejecting_a_rendered_clip_removes_its_files(client, approved, dispatcher, db, storage, tmp_path):

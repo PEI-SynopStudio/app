@@ -35,11 +35,16 @@ def render_clip(
         raise http_error(exc) from exc
 
 
-# The render of a clip: its latest job and the files of the last render that finished.
-# Source: MS2 FR17, FR19 (the export page builds on it).
+# The render of a clip: its latest job and the files of the last render that finished, with signed links.
+# Source: MS2 FR17, FR19 (the export page builds on it); MS3 §1.1.6 (signed, time-limited media links).
 @router.get(CLIP_RENDER_ROUTE, response_model=ClipRenderResponse)
-def read_render(project_id: str, clip_id: str, db: Session = Depends(get_db)):
+def read_render(
+    project_id: str,
+    clip_id: str,
+    db: Session = Depends(get_db),
+    object_storage: ObjectStorage = Depends(get_object_storage),
+):
     try:
-        return read_clip_render(db, project_id, clip_id)
+        return read_clip_render(db, object_storage, project_id, clip_id)
     except SERVICE_ERRORS as exc:
         raise http_error(exc) from exc

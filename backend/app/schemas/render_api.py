@@ -13,7 +13,7 @@ from app.schemas.transcript import Count, Seconds
 
 
 class RenderedFileResponse(BaseModel):
-    """A rendered MP4 without its storage key; the export page (T4.24) gives the signed links."""
+    """A rendered MP4 with signed, temporary links instead of its storage key."""
 
     aspect_ratio: AspectRatioEnum
     width: Count
@@ -21,6 +21,8 @@ class RenderedFileResponse(BaseModel):
     frame_rate: float
     duration_seconds: Seconds
     size_bytes: Count
+    url: str  # signed link to play the file
+    download_url: str  # signed link that saves the file
 
 
 class ClipRenderResponse(BaseModel):
@@ -31,3 +33,4 @@ class ClipRenderResponse(BaseModel):
     files: List[RenderedFileResponse]  # empty until a render finishes, and after the clip stops being approved
     parts: List[RenderedPart]  # where each part of the original starts in the rendered clip
     rendered_at: Optional[datetime]
+    expires_in_seconds: Optional[int]  # the links stop working after this; ask again before

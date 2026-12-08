@@ -1352,6 +1352,10 @@ RENDER_FILE_KEY_FIELD = "key"
 AUDIT_CLIP_RENDER_COMPLETED_FIELDS = {"files", "parts"}
 RENDERS_ROUTE_TAG = "renders"
 CLIP_RENDER_ROUTE = "/{project_id}/clips/{clip_id}/render"
+# Rendered files get signed, temporary links like the proxy: one to play, one that downloads the file.
+RENDER_CONTENT_TYPE = "video/mp4"
+RENDER_DOWNLOAD_NAME = "clip-{number}-{file}"
+CONTENT_DISPOSITION_ATTACHMENT = 'attachment; filename="{name}"'
 
 # --- Transcript corrections (T4.9; FR18) ---
 TRANSCRIPT_WORD_ROUTE = "/{project_id}/transcript/words/{position}"

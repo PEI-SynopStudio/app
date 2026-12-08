@@ -175,6 +175,15 @@ def test_signed_url_serves_the_object_with_its_content_type(storage, project_id,
     assert (status, headers["Content-Type"], body) == (200, "video/mp4", b"video")
 
 
+def test_a_download_link_saves_the_object_under_its_name(storage, project_id, tmp_path):
+    storage.put_file(project_id, "renders/clip.mp4", local_file(tmp_path, b"video"))
+
+    url = storage.signed_url(project_id, "renders/clip.mp4", "video/mp4", 60, download_name="clip-1-landscape.mp4")
+    status, headers, body = fetch(url)
+
+    assert (status, headers["Content-Disposition"], body) == (200, 'attachment; filename="clip-1-landscape.mp4"', b"video")
+
+
 def test_signed_url_supports_range_requests_on_encrypted_data(storage, project_id, tmp_path):
     data = os.urandom(MULTIPART_SIZE_BYTES)
     storage.put_file(project_id, "proxy/proxy.mp4", local_file(tmp_path, data))
