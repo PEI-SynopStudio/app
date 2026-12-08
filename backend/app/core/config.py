@@ -1194,6 +1194,53 @@ CLIP_REVIEW_AUDIT_ACTIONS = {
 }
 
 
+# --- Evaluation dataset (T4.26, docs/evaluation-dataset.md) ---
+class RecordingKindEnum(str, Enum):
+    """Kind of recording in the evaluation dataset; the dataset holds one of each."""
+    LECTURE = "lecture"
+    DEBATE = "debate"
+    CONFERENCE = "conference"
+
+
+EVALUATION_FORMAT_VERSION = 1
+EVALUATION_RECORDING_MIN_SECONDS = 20 * 60
+EVALUATION_RECORDING_MAX_SECONDS = 60 * 60
+# The hand-made transcript covers exactly this stretch of each recording.
+EVALUATION_WINDOW_SECONDS = 5 * 60
+# Half of the 0.1 s precision of the annotated times.
+EVALUATION_TIME_TOLERANCE_SECONDS = 0.05
+EVALUATION_CLIP_COUNT = 5
+EVALUATION_TEXT_MIN_LENGTH = 1
+EVALUATION_PERMISSIONS_DIR = "permissions"
+# Recording ids are the kind and a number, e.g. lecture-01.
+EVALUATION_RECORDING_ID_SEPARATOR = "-"
+EVALUATION_RECORDING_ID_PATTERN = rf"^[a-z]+{EVALUATION_RECORDING_ID_SEPARATOR}[0-9]{{2}}$"
+# A file directly inside the permissions folder of the shared folder.
+EVALUATION_PERMISSION_DOCUMENT_PATTERN = rf"^{EVALUATION_PERMISSIONS_DIR}/[^/\\]+$"
+EVALUATION_SPEAKER_LABEL_PATTERN = r"^S[1-9][0-9]*$"
+ERROR_EVALUATION_TIME_ORDER = "Invalid interval: end ({end:.1f} s) must be after start ({start:.1f} s)."
+ERROR_EVALUATION_RECORDING_ID_KIND = "Recording id {id!r} must start with its kind {kind!r}."
+ERROR_EVALUATION_WINDOW_LENGTH = "The transcript window lasts {seconds:.1f} s; it must last {expected} s."
+ERROR_EVALUATION_WINDOW_OUTSIDE = (
+    "The transcript window ends at {end:.1f} s, after the end of the recording ({duration:.1f} s)."
+)
+ERROR_EVALUATION_SPEAKER_DUPLICATE = "Speaker {label!r} is declared more than once."
+ERROR_EVALUATION_SPEAKER_UNKNOWN = "The turn at {start:.1f} s has speaker {label!r}, which is not declared in speakers."
+ERROR_EVALUATION_SPEAKER_SILENT = "Speaker {label!r} has no turn in the transcript window."
+ERROR_EVALUATION_TURN_ORDER = (
+    "The turn at {start:.1f} s starts before the previous one ({previous:.1f} s); turns must be sorted by start."
+)
+ERROR_EVALUATION_TURN_OUTSIDE = (
+    "The turn {start:.1f}-{end:.1f} s is outside the transcript window ({window_start:.1f}-{window_end:.1f} s)."
+)
+ERROR_EVALUATION_CLIP_DURATION = "The clip {start:.1f}-{end:.1f} s lasts {seconds:.1f} s; it must last {min} to {max} s."
+ERROR_EVALUATION_CLIP_OUTSIDE = (
+    "The clip {start:.1f}-{end:.1f} s ends after the end of the recording ({duration:.1f} s)."
+)
+ERROR_EVALUATION_RECORDING_DUPLICATE = "Recording id {id!r} appears more than once in the dataset."
+ERROR_EVALUATION_KINDS = "The dataset must hold one recording of each kind ({expected}); it holds: {found}."
+
+
 def _csv(name: str, default: str) -> Tuple[str, ...]:
     raw = os.environ.get(name, default)
     return tuple(item.strip().lower() for item in raw.split(LIST_SEPARATOR) if item.strip())
