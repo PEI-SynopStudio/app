@@ -60,6 +60,7 @@ def _ends_sentence(first: TranscriptWord, word: TranscriptWord, following: Trans
         or _elapsed(word.end, following.start) >= SENTENCE_MAX_PAUSE_SECONDS
         or word_count >= SENTENCE_MAX_WORDS
         or _elapsed(first.start, word.end) >= SENTENCE_MAX_SECONDS
+        or (word.speaker is not None and following.speaker is not None and word.speaker != following.speaker)
     )
 
 
@@ -70,6 +71,7 @@ def _sentence(index: int, words: Sequence[TranscriptWord], first: int, last: int
         last_word=last,
         start=words[first].start,
         end=words[last].end,
+        speaker=next((word.speaker for word in words[first : last + 1] if word.speaker is not None), None),
         text=join_words(word.text for word in words[first : last + 1]),
     )
 

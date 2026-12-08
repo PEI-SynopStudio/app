@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.config import AuditAction, JobErrorCodeEnum, JobStatusEnum, JobTypeEnum, MediaAssetStatus, SourceType
-from app.database.models import AuditLog, Job, MediaAsset
+from app.database.models import AuditLog, Job, MediaAsset, Project
 from app.schemas.job import TranscriptionParams
 from app.services.projects.projects import LicenceNotConfirmedError
 from app.services.video.playback import MediaNotReadyError
@@ -134,3 +134,16 @@ def test_a_new_video_is_accepted_once_the_transcription_ended(db, storage, dispa
     fail_job(db, submit_transcription(db, dispatcher, asset), JobErrorCodeEnum.MODEL_UNAVAILABLE, "no weights")
 
     assert submit_url(db, dispatcher, project_id).status == JobStatusEnum.QUEUED
+
+
+@pytest.mark.parametrize("speakers, limit", [(["Ana"], 3), ([f"Orador {number}" for number in range(12)], 10)])
+def test_the_speaker_limit_comes_from_the_project(db, storage, dispatcher, speakers, limit):
+    project_id = make_project(db)
+    db.get(Project, uuid.UUID(project_id)).speakers = speakers
+    db.commit()
+    asset, _ = finished_asset(db, storage, project_id)
+
+    submit_transcription(db, dispatcher, asset)
+
+    [request] = dispatcher.requests
+    assert request.parameters.max_speakers == limit
