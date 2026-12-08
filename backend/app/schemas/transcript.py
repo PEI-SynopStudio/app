@@ -12,13 +12,16 @@ from app.core.config import (
     ERROR_TRANSCRIPT_TIME_ORDER,
     LANGUAGE_CODE_PATTERN,
     SEGMENT_MIN_WORDS,
+    SPEAKER_LABEL_PATTERN,
     TRANSCRIPT_COUNT_MIN,
     VIDEO_START_SECONDS,
+    DiarizationStatusEnum,
 )
 
 Seconds = Annotated[float, Field(ge=VIDEO_START_SECONDS)]
 Confidence = Annotated[float, Field(ge=CONFIDENCE_MIN, le=CONFIDENCE_MAX)]
 Count = Annotated[int, Field(ge=TRANSCRIPT_COUNT_MIN)]
+SpeakerLabel = Annotated[str, Field(pattern=SPEAKER_LABEL_PATTERN)]
 
 
 class _TimedText(BaseModel):
@@ -36,6 +39,7 @@ class _TimedText(BaseModel):
 
 class TranscriptWord(_TimedText):
     aligned: bool
+    speaker: Optional[SpeakerLabel] = None
 
 
 class TranscriptSegment(_TimedText):
@@ -52,6 +56,24 @@ class TranscriptDocument(BaseModel):
     segments: list[TranscriptSegment]
 
 
+class SpeakerTurn(BaseModel):
+    speaker: str
+    start: Seconds
+    end: Seconds
+
+    @model_validator(mode="after")
+    def _validate(self) -> SpeakerTurn:
+        if self.end <= self.start:
+            raise ValueError(ERROR_TRANSCRIPT_TIME_ORDER.format(start=self.start, end=self.end))
+        return self
+
+
+class DiarizationDocument(BaseModel):
+    model_name: str
+    model_revision: str
+    turns: list[SpeakerTurn]
+
+
 class TranscriptionOutput(BaseModel):
     transcript_key: str
     language: str = Field(pattern=LANGUAGE_CODE_PATTERN)
@@ -64,6 +86,12 @@ class TranscriptionOutput(BaseModel):
     segment_count: Count
     word_count: Count
     aligned_word_count: Count
+    diarization_status: DiarizationStatusEnum = DiarizationStatusEnum.DISABLED
+    diarization_model_name: Optional[str] = None
+    diarization_model_revision: Optional[str] = None
+    diarization_key: Optional[str] = None
+    speaker_count: Count = TRANSCRIPT_COUNT_MIN
+    labelled_word_count: Count = TRANSCRIPT_COUNT_MIN
 
 
 class TranscriptMetadata(BaseModel):

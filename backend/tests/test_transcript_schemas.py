@@ -3,8 +3,9 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from app.core.config import DiarizationStatusEnum
 from app.schemas.job import JobCreateSchema, JobRequestMessage, TranscriptionParams
-from app.schemas.transcript import TranscriptDocument, TranscriptionOutput, TranscriptSegment, TranscriptWord
+from app.schemas.transcript import SpeakerTurn, TranscriptDocument, TranscriptionOutput, TranscriptSegment, TranscriptWord
 
 
 def word(text="olá", start=1.0, end=1.4, confidence=0.9, aligned=True):
@@ -92,3 +93,34 @@ def test_output_records_both_models_and_the_counts():
     )
 
     assert TranscriptionOutput.model_validate(output.model_dump(mode="json")) == output
+
+
+def test_words_without_a_speaker_stay_valid_and_labels_follow_the_pattern():
+    assert word().speaker is None
+    assert TranscriptWord(text="olá", start=1.0, end=1.4, confidence=0.9, aligned=True, speaker="SPEAKER_01").speaker == "SPEAKER_01"
+    with pytest.raises(ValidationError):
+        TranscriptWord(text="olá", start=1.0, end=1.4, confidence=0.9, aligned=True, speaker="Ana Silva")
+
+
+def test_a_speaker_turn_must_end_after_it_starts():
+    assert SpeakerTurn(speaker="SPEAKER_00", start=1.0, end=2.5).end == 2.5
+    with pytest.raises(ValidationError):
+        SpeakerTurn(speaker="SPEAKER_00", start=2.5, end=2.5)
+
+
+def test_transcription_outputs_without_diarization_get_its_defaults():
+    output = TranscriptionOutput(
+        transcript_key="transcript/transcript.json", language="pt", model_name="large-v3-turbo",
+        model_revision="a" * 40, alignment_model_name="wav2vec2-pt", alignment_model_revision="b" * 40,
+        parameters={}, time_offset_seconds=0.0, segment_count=1, word_count=1, aligned_word_count=1,
+    )
+
+    assert (output.diarization_status, output.diarization_key, output.speaker_count, output.labelled_word_count) == (
+        DiarizationStatusEnum.DISABLED, None, 0, 0
+    )
+
+
+def test_the_speaker_count_hint_is_optional_and_at_least_one():
+    assert TranscriptionParams(media_id=uuid4()).max_speakers is None
+    with pytest.raises(ValidationError):
+        TranscriptionParams(media_id=uuid4(), max_speakers=0)

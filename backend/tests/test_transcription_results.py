@@ -115,6 +115,10 @@ def test_a_completed_transcription_is_audited_with_its_models(db, transcription)
         "alignment_model_name": "wav2vec2-pt",
         "alignment_model_revision": "b" * 40,
         "word_count": 4,
+        "diarization_status": "disabled",
+        "diarization_model_name": None,
+        "diarization_model_revision": None,
+        "speaker_count": 0,
     }
 
 

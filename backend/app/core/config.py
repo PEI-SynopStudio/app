@@ -477,6 +477,19 @@ ERROR_NO_SPEECH_DETECTED = "No speech was detected in the audio."
 SPEECH_DIR = "speech"
 TRANSCRIPT_DIR = "transcript"
 TRANSCRIPT_FILE = "transcript.json"
+DIARIZATION_FILE = "diarization.json"
+FIRST_SPEAKER_NUMBER = 1
+SPEAKER_LABEL_FORMAT = "SPEAKER_{number:02d}"
+SPEAKER_LABEL_PATTERN = r"^SPEAKER_\d{2}$"
+SPEAKER_LABEL_MAX_LENGTH = 16
+
+
+class DiarizationStatusEnum(str, Enum):
+    DONE = "done"
+    DISABLED = "disabled"
+    FAILED = "failed"
+
+
 PARAMETER_WINDOW_SECONDS = "window_seconds"
 PARAMETER_CUT_SEARCH_SECONDS = "cut_search_seconds"
 PARAMETER_CUT_PAUSE_SECONDS = "cut_pause_seconds"
@@ -589,6 +602,7 @@ JOB_STEP_MESSAGES = {
     JobTypeEnum.TRANSCRIPTION: {
         JobStepProcessingEnum.INITIALIZING: "Preparing the transcription",
         JobStepProcessingEnum.TRANSCRIBING: "Transcribing the speech",
+        JobStepProcessingEnum.DIARIZING: "Identifying the speakers",
         JobStepProcessingEnum.PERSISTING_RESULTS: "Saving the transcript",
         JobStepProcessingEnum.CLEANING_UP: "Cleaning up temporary files",
         JobStepProcessingEnum.FINISHED: "Transcription completed",
@@ -623,7 +637,8 @@ JOB_STEP_WEIGHTS = {
     },
     JobTypeEnum.TRANSCRIPTION: {
         JobStepProcessingEnum.INITIALIZING: (0.0, 5.0),
-        JobStepProcessingEnum.TRANSCRIBING: (5.0, 90.0),
+        JobStepProcessingEnum.TRANSCRIBING: (5.0, 65.0),
+        JobStepProcessingEnum.DIARIZING: (65.0, 90.0),
         JobStepProcessingEnum.PERSISTING_RESULTS: (90.0, 95.0),
         JobStepProcessingEnum.CLEANING_UP: (95.0, 100.0),
         JobStepProcessingEnum.FINISHED: (100.0, 100.0),
@@ -911,6 +926,7 @@ class AuditAction(str, Enum):
     CLIP_CREATED = "clip.created"
     CLIP_UPDATED = "clip.updated"
     CLIP_DELETED = "clip.deleted"
+    TRANSCRIPT_SPEAKER_RENAMED = "transcript.speaker_renamed"
 
 
 # Project fields copied to the audit log, which outlives the project (MS3 §1.4.3).
@@ -924,7 +940,18 @@ AUDIT_DETAIL_ERROR_CODE = "error_code"
 AUDIT_DETAIL_CLIP_ID = "clip_id"
 AUDIT_DETAIL_DOCUMENT_ID = "document_id"
 AUDIT_DETAIL_CHANGES = "changes"
-AUDIT_TRANSCRIPTION_FIELDS = {"language", "model_name", "model_revision", "alignment_model_name", "alignment_model_revision", "word_count"}
+AUDIT_TRANSCRIPTION_FIELDS = {
+    "language",
+    "model_name",
+    "model_revision",
+    "alignment_model_name",
+    "alignment_model_revision",
+    "word_count",
+    "diarization_status",
+    "diarization_model_name",
+    "diarization_model_revision",
+    "speaker_count",
+}
 ERROR_TRANSCRIPT_COUNT_MISMATCH = (
     "The stored transcript holds {segments} segment(s) and {words} word(s), "
     "but the worker reported {expected_segments} and {expected_words}."
