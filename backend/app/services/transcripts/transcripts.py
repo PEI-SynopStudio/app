@@ -15,12 +15,14 @@ from app.core.config import (
     ERROR_TRANSCRIPT_ALREADY_EXISTS,
     ERROR_TRANSCRIPT_NOT_FOUND,
     ERROR_TRANSCRIPT_RANGE,
+    ERROR_TRANSCRIPT_SPEAKER_NAME_TAKEN,
     ERROR_TRANSCRIPT_SPEAKER_NOT_FOUND,
     ERROR_TRANSCRIPT_WORD_NOT_FOUND,
     SENTENCE_WORD_SEPARATOR,
     AuditAction,
     MediaAssetStatus,
 )
+from app.core.exceptions import ConflictError
 from app.database.models import (
     Job,
     MediaAsset,
@@ -55,6 +57,10 @@ class TranscriptWordNotFoundError(LookupError):
 
 
 class TranscriptSpeakerNotFoundError(LookupError):
+    pass
+
+
+class TranscriptSpeakerNameTakenError(ConflictError):
     pass
 
 
@@ -145,17 +151,20 @@ def rename_speaker(
     rename: transcript_api.TranscriptSpeakerRename,
     actor: Optional[User] = None,
 ) -> transcript_api.TranscriptSpeakerResponse:
-    """Changes only the name, never the words, the stored files or the clips; the same name again records nothing."""
+    """Changes only the name, never the words, the stored files or the clips; the same name again records nothing.
+
+    Each name is unique in the transcript, ignoring case, so the interface can tell the speakers apart.
+    """
     project = get_project(db, project_id)
     transcript = _latest_transcript(db, project)
-    query = (
-        select(TranscriptSpeaker)
-        .where(TranscriptSpeaker.transcript_id == transcript.id, TranscriptSpeaker.label == label)
-        .with_for_update()
-    )
-    speaker = db.scalars(query).first()
+    query = select(TranscriptSpeaker).where(TranscriptSpeaker.transcript_id == transcript.id).with_for_update()
+    speakers = list(db.scalars(query))
+    speaker = next((item for item in speakers if item.label == label), None)
     if speaker is None:
         raise TranscriptSpeakerNotFoundError(ERROR_TRANSCRIPT_SPEAKER_NOT_FOUND.format(project_id=project_id, label=label))
+    taken = next((item for item in speakers if item is not speaker and _same_name(item.name, rename.name)), None)
+    if taken is not None:
+        raise TranscriptSpeakerNameTakenError(ERROR_TRANSCRIPT_SPEAKER_NAME_TAKEN.format(label=taken.label, name=taken.name))
     if speaker.name != rename.name:
         record_audit(
             db,
@@ -187,6 +196,11 @@ def _overlaps(
 ) -> bool:
     """Anything that ends after start and begins before end, the same rule the range always used for segments."""
     return (start is None or item.end > start) and (end is None or item.start < end)
+
+
+def _same_name(name: Optional[str], other: str) -> bool:
+    """Names are compared ignoring case: "ana silva" and "Ana Silva" would look like one person."""
+    return name is not None and name.casefold() == other.casefold()
 
 
 def _segment(segment: TranscriptSegment) -> transcript_api.TranscriptSegmentResponse:
