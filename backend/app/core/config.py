@@ -493,6 +493,7 @@ class JobTypeEnum(str, Enum):
     INGESTION = "ingestion"
     TRANSCRIPTION = "transcription"
     CLIP_PROPOSAL = "clip_proposal"
+    CLIP_RENDER = "clip_render"
 
 
 class JobStatusEnum(str, Enum):
@@ -518,6 +519,7 @@ class JobStepProcessingEnum(str, Enum):
     PROPOSING_CLIPS = "proposing_clips"
     VALIDATING_CLIPS = "validating_clips"  # no LLM: sentence numbers become exact word times
     RANKING_CLIPS = "ranking_clips"
+    RENDERING_CLIP = "rendering_clip"  # cutting the approved clip and encoding its video files
     PERSISTING_RESULTS = "persisting_results"  # sending artefacts to storage and the database
     CLEANING_UP = "cleaning_up"  # removing temporary files
     FINISHED = "finished"
@@ -603,6 +605,14 @@ JOB_STEP_MESSAGES = {
         JobStepProcessingEnum.CLEANING_UP: "Cleaning up temporary files",
         JobStepProcessingEnum.FINISHED: "Clip proposals ready",
     },
+    JobTypeEnum.CLIP_RENDER: {
+        JobStepProcessingEnum.INITIALIZING: "Preparing the render",
+        JobStepProcessingEnum.DOWNLOADING_MEDIA: "Reading the original video",
+        JobStepProcessingEnum.RENDERING_CLIP: "Rendering the clip",
+        JobStepProcessingEnum.PERSISTING_RESULTS: "Saving the video files",
+        JobStepProcessingEnum.CLEANING_UP: "Cleaning up temporary files",
+        JobStepProcessingEnum.FINISHED: "Clip rendered",
+    },
 }
 PROGRESS_DECIMALS = 2
 # Every progress event is a database write, so a step reports at most once per interval.
@@ -636,6 +646,14 @@ JOB_STEP_WEIGHTS = {
         JobStepProcessingEnum.RANKING_CLIPS: (80.0, 90.0),
         JobStepProcessingEnum.PERSISTING_RESULTS: (90.0, 95.0),
         JobStepProcessingEnum.CLEANING_UP: (95.0, 100.0),
+        JobStepProcessingEnum.FINISHED: (100.0, 100.0),
+    },
+    JobTypeEnum.CLIP_RENDER: {
+        JobStepProcessingEnum.INITIALIZING: (0.0, 2.0),
+        JobStepProcessingEnum.DOWNLOADING_MEDIA: (2.0, 15.0),
+        JobStepProcessingEnum.RENDERING_CLIP: (15.0, 90.0),
+        JobStepProcessingEnum.PERSISTING_RESULTS: (90.0, 98.0),
+        JobStepProcessingEnum.CLEANING_UP: (98.0, 100.0),
         JobStepProcessingEnum.FINISHED: (100.0, 100.0),
     },
 }
@@ -1213,6 +1231,11 @@ CLIP_REVIEW_AUDIT_ACTIONS = {
     ClipStatusEnum.APPROVED: AuditAction.CLIP_APPROVED,
     ClipStatusEnum.REJECTED: AuditAction.CLIP_REJECTED,
 }
+
+
+# --- Clip rendering (T4.21; FR15, FR17) ---
+ERROR_RENDER_PART_ORDER = "Invalid render part: end ({end:.3f} s) must be after start ({start:.3f} s)."
+ERROR_RENDER_PARTS_MISMATCH = "A render needs one part per clip interval, in the same order, each containing its interval."
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:

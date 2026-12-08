@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, List, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, computed_field, model_validator
@@ -11,6 +11,7 @@ from app.core.config import (
     ERROR_EVENT_CODE_REQUIRED,
     ERROR_JOB_SOURCE_REQUIRED,
     ERROR_JOB_TIME_ORDER,
+    ERROR_RENDER_PARTS_MISMATCH,
     FIRST_JOB_ATTEMPT,
     JOB_STEP_MESSAGES,
     LANGUAGE_CODE_PATTERN,
@@ -26,7 +27,8 @@ from app.schemas.enums import (
     JobStepProcessingEnum,
     JobTypeEnum,
 )
-from app.schemas.clips import ClipOptions
+from app.schemas.clips import ClipOptions, SourceInterval
+from app.schemas.render import RenderPart
 from app.schemas.timecode import parse_time
 
 
@@ -73,8 +75,24 @@ class ClipProposalParams(_StrictModel):
     options: ClipOptions
 
 
+class ClipRenderParams(_StrictModel):
+    job_type: Literal["clip_render"] = "clip_render"
+    clip_id: UUID
+    intervals: List[SourceInterval] = Field(min_length=1)  # the approved clip's intervals, kept for traceability (FR11)
+    parts: List[RenderPart] = Field(min_length=1)  # what is cut, in play order: each interval plus its padding
+
+    @model_validator(mode="after")
+    def _validate(self) -> ClipRenderParams:
+        if len(self.parts) != len(self.intervals) or any(
+            part.start > interval.start or part.end < interval.end
+            for part, interval in zip(self.parts, self.intervals)
+        ):
+            raise ValueError(ERROR_RENDER_PARTS_MISMATCH)
+        return self
+
+
 JobParameters = Annotated[
-    IngestionParams | TranscriptionParams | ClipProposalParams, Field(discriminator="job_type")
+    IngestionParams | TranscriptionParams | ClipProposalParams | ClipRenderParams, Field(discriminator="job_type")
 ]
 
 
@@ -114,6 +132,9 @@ class JobRequestMessage(BaseModel):
     audio_key: str | None = None
     # Clip proposals only, set by the API: the transcript snapshot the AI reads (FR11).
     transcript_key: str | None = None
+    # Renders only, set by the API: the original video the clip is cut from (FR17).
+    source_key: str | None = None
+    # Transcriptions and renders: second of the original recording where the source file starts.
     time_offset_seconds: float = Field(default=VIDEO_START_SECONDS, ge=VIDEO_START_SECONDS)
     requested_at: datetime = Field(default_factory=_utcnow)
 
