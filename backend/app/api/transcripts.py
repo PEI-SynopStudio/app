@@ -1,13 +1,15 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, require_project_access
 from app.api.errors import SERVICE_ERRORS, http_error
 from app.core.config import (
+    FIRST_POSITION,
     PROJECTS_ROUTE_PREFIX,
     TRANSCRIPT_ROUTE,
+    TRANSCRIPT_WORD_ROUTE,
     TRANSCRIPTION_ROUTE,
     TRANSCRIPTS_ROUTE_TAG,
     VIDEO_START_SECONDS,
@@ -15,8 +17,8 @@ from app.core.config import (
 from app.database.models import User
 from app.database.session import get_db
 from app.schemas.job import JobStatusResponseSchema
-from app.schemas.transcript_api import TranscriptResponse
-from app.services.transcripts.transcripts import read_transcript, request_transcription
+from app.schemas.transcript_api import TranscriptResponse, TranscriptWordCorrection, TranscriptWordResponse
+from app.services.transcripts.transcripts import correct_word, read_transcript, request_transcription
 from app.services.workflow.dispatcher import JobDispatcher
 from app.services.workflow.rabbitmq import get_dispatcher
 
@@ -31,6 +33,22 @@ def get_transcript(
 ):
     try:
         return read_transcript(db, project_id, start, end)
+    except SERVICE_ERRORS as exc:
+        raise http_error(exc) from exc
+
+
+@router.patch(
+    TRANSCRIPT_WORD_ROUTE, response_model=TranscriptWordResponse, dependencies=[Depends(require_project_access)]
+)
+def correct_transcript_word(
+    project_id: str,
+    body: TranscriptWordCorrection,
+    position: int = Path(ge=FIRST_POSITION),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return correct_word(db, project_id, position, body, actor=user)
     except SERVICE_ERRORS as exc:
         raise http_error(exc) from exc
 
