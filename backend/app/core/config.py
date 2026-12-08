@@ -231,6 +231,7 @@ ERROR_CUT_FAILED = "Failed to cut the requested time range: {details}"
 ERROR_INTERNAL = "Unexpected error during ingestion; see the worker logs."
 LOG_INGESTION_FAILED = "Ingestion failed for project %s"
 LOG_UPLOAD_DISCARD_FAILED = "Could not discard the rejected upload of project %s"
+LOG_INGESTION_CANCELLED = "Ingestion job %s cancelled; its working files were removed"
 
 # --- Job dispatch and events ---
 MEDIA_INGESTED_EVENT = "media.ingested"
@@ -238,7 +239,9 @@ ERROR_INGESTION_ALREADY_RUNNING = "An ingestion is already running for project {
 ERROR_TRANSCRIPTION_ALREADY_RUNNING = "A transcription is already running for project {project_id}."
 ERROR_INGESTION_DURING_TRANSCRIPTION = "The video of project {project_id} cannot be replaced while it is being transcribed."
 LOG_JOB_DISPATCH_FAILED = "Job %s could not be dispatched"
+LOG_JOB_CANCEL_NOT_SENT = "Cancellation of job %s could not be sent to the workers; the job stays cancelled"
 ERROR_JOB_DISPATCH_FAILED = "The job could not be queued; please try again."
+ERROR_JOB_CANCEL_NOT_SENT = "The cancellation could not be sent to the workers."
 
 # --- RabbitMQ: one durable queue per job type, bound to the jobs exchange (architecture §2) ---
 JOBS_EXCHANGE = "jobs"
@@ -257,6 +260,10 @@ MEDIA_EVENTS_EXCHANGE = "media_events"
 MEDIA_INGESTED_QUEUE = "media.ingested"
 TRANSCRIPT_READY_EVENT = "transcript.ready"
 TRANSCRIPT_READY_QUEUE = "transcript.ready"
+# Fanout: every worker hears every cancellation and stops the job if it is the one it runs or still has queued.
+JOB_CANCELLATIONS_EXCHANGE = "job_cancellations"
+# A fanout exchange ignores the routing key; aio-pika still needs one.
+FANOUT_ROUTING_KEY = ""
 EVENT_CONSUMER_PREFETCH = 1
 EVENT_CONSUMER_RETRY_SECONDS = 5.0
 LOG_EVENT_CONSUMER_UNAVAILABLE = "Job event consumer cannot reach the broker or the database, retrying: %s"
@@ -284,6 +291,8 @@ WORKER_EVENT_RETRY_INTERVAL_SECONDS = 1.0
 LOG_WORKER_BROKER_UNAVAILABLE = "Broker unavailable, retrying: %s"
 LOG_WORKER_INVALID_MESSAGE = "Invalid job message discarded: %s"
 LOG_WORKER_JOB_CRASHED = "Job %s crashed in the worker"
+LOG_WORKER_JOB_CANCELLED = "Stopping job %s: it was cancelled"
+WORKER_CANCELLED_JOBS_MEMORY = 1000
 
 # --- Chunked upload (FR02 step 1) ---
 EXTENSION_SEPARATOR = "."

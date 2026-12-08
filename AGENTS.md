@@ -34,7 +34,7 @@ Early stage: video ingestion (FR02) runs end to end on PostgreSQL, RabbitMQ and 
 - `backend/app/api/ingestion.py` — FR02 endpoints: `POST /projects/{id}/ingestions/url` (202, queues the job), `GET /projects/{id}/ingestion` (job + metadata) and `GET /projects/{id}/media` (signed temporary links to the proxy and the waveform).
 - `backend/app/api/progress.py` — `WS /projects/{id}/progress`: job progress pushed to the client.
 - `backend/app/api/uploads.py` — FR02 chunked upload: start, send chunks, resume (`GET`), complete (checks every chunk and queues the job).
-- `backend/app/api/jobs.py` — `GET /projects/{id}/jobs/{job_id}`: the state of one job.
+- `backend/app/api/jobs.py` — `GET /projects/{id}/jobs/{job_id}`: the state of one job; `POST /projects/{id}/jobs/{job_id}/cancel`: cancels an active job, tells the WebSocket clients and the workers (T4.5).
 - `backend/app/api/errors.py` — maps service exceptions to HTTP errors (403/404/409/422/503) for all routers.
 - `backend/app/services/video/ingestion.py` — media ingestion functions (PyAV + yt-dlp Python API).
 - `backend/app/services/video/sources.py` — remote source checks before download: URL whitelist, yt-dlp metadata probe, time range validation.
@@ -51,10 +51,10 @@ Early stage: video ingestion (FR02) runs end to end on PostgreSQL, RabbitMQ and 
 - `backend/app/services/clips/candidates.py` — clip candidates (`docs/llm-contract.md`, section 8.2): `propose_candidates` sends one topic's sentences and the user's options (duration range, and subject and audience as cleaned data, `PROMPT_NOT_SET` when unset) to the `clip_candidates` prompt and keeps at most `CLIP_MAX_CANDIDATES_PER_TOPIC` candidates as the model gave them; sentence numbers and durations are checked by validation.
 - `backend/app/services/clips/validation.py` — clip validation (`docs/llm-contract.md`, section 9): `validate_candidates` turns the LLM's candidates into clips with exact source intervals (FR11), fitted to the requested duration on sentence boundaries, with `duration_adjusted` and `context_loss` warnings, or discards them with a reason (unknown sentence, too long, too short, fabricated quote, duplicate); `build_intervals` is public so the clip editor (T4.19) can reuse it.
 - `backend/app/services/clips/ranking.py` — clip ranking (`docs/llm-contract.md`, section 10): `rank_clips` scores the validated clips from their LLM ratings (weights in `CLIP_SCORE_WEIGHTS`), orders them and keeps the best `CLIP_MAX_PROPOSALS`, discarding the rest as `below_rank`; without ratings (ranking off) it keeps every clip in video order.
-- `backend/app/services/workflow/ingestion_pipeline.py` — `run_ingestion`: runs FR02 steps 2–6 on local files, sends the results to object storage and reports each step as a job event.
+- `backend/app/services/workflow/ingestion_pipeline.py` — `run_ingestion`: runs FR02 steps 2–6 on local files, sends the results to object storage and reports each step as a job event; when its job is cancelled it stops at the next progress report, removes its working files and the staged upload, and reports nothing more.
 - `backend/app/services/workflow/clip_proposal_pipeline.py` — `run_clip_proposal` (`docs/llm-contract.md`, section 11.3): reads the transcript snapshot, runs topics, candidates, validation and ranking, stores `clips/{job_id}/proposals.json` and reports each step as a job event; until `rate_clips` exists, ranking stays off and clips keep video order.
 - `backend/app/services/workflow/dispatcher.py` — `JobDispatcher` interface.
-- `backend/app/services/workflow/rabbitmq.py` — exchanges, queues and `RabbitMQDispatcher`.
+- `backend/app/services/workflow/rabbitmq.py` — exchanges, queues and `RabbitMQDispatcher`: jobs go to a queue per job type; cancellations go to every worker through the `job_cancellations` fanout exchange.
 - `backend/app/services/workflow/event_consumer.py` — applies worker events in the API and publishes `media.ingested`.
 - `backend/app/services/workflow/progress_hub.py` — hands job updates to the WebSocket clients of this API instance.
 - `backend/app/services/workflow/sweeper.py` — periodic sweep: stalled jobs and abandoned uploads.
@@ -66,6 +66,7 @@ Early stage: video ingestion (FR02) runs end to end on PostgreSQL, RabbitMQ and 
 - `backend/app/core/exceptions.py` — domain exceptions of the job model.
 - `backend/app/database/` — SQLAlchemy base, session (`get_db`) and `models/`.
 - `backend/migrations/` — Alembic migrations; `alembic upgrade head` runs when the backend starts.
+- `backend/app/workers/job_worker.py` — base of every worker: takes one job at a time, sends its events back and listens for cancellations; `run_job` gets a `threading.Event` that is set when its job is cancelled, also while it was still queued.
 - `backend/app/workers/ingestion_worker.py` — RabbitMQ worker that runs the ingestion; it never touches PostgreSQL and runs from the backend image.
 - `backend/app/auth`, `backend/app/services/users` — empty packages reserved for auth and users.
 - `backend/tests/` — pytest tests; `conftest.py` puts the backend root on `sys.path`. `in_process_dispatcher.py` and `in_memory_object_storage.py` are stand-ins for the broker and SeaweedFS in API tests. `fake_llm_provider.py` replies with scripted LLM answers, so no test needs a model or network; `data/clips/short_transcript.json` is a synthetic transcript for the clip generation tests. `data/llm/prompts/` holds the prompt files of the LLM layer tests.
@@ -74,7 +75,8 @@ Early stage: video ingestion (FR02) runs end to end on PostgreSQL, RabbitMQ and 
   - `src/lib/auth.ts`, `src/lib/paths.ts` — sign-in, sign-up, sign-out and account deletion through the backend and Keycloak; frontend paths and the `next` check.
   - `src/auth/` — route loaders (`requireUser`, `redirectIfSignedIn`), `useCurrentUser` and the session check screens.
   - `src/lib/projects.ts` — project creation (FR01) and reading one project.
-  - Video import (FR02, T4.4): `src/lib/ingestion.ts` (client of the upload and link routes), `src/lib/videoSource.ts` (browser checks of files, links and ranges, mirroring the backend limits), `src/lib/ingestionErrors.ts` (plain-language messages for API errors and job error codes), `src/lib/chunkedUpload.ts` (resumable chunked upload; the upload ID stays in localStorage), `src/lib/uploadManager.ts` (imports keep running across pages) and `src/pages/app/ProjectVideo.tsx` (`/app/projects/:id/video`: upload progress, resume and ingestion state).
+  - Video import (FR02, T4.4): `src/lib/ingestion.ts` (client of the upload and link routes), `src/lib/videoSource.ts` (browser checks of files, links and ranges, mirroring the backend limits), `src/lib/ingestionErrors.ts` (plain-language messages for API errors and job error codes), `src/lib/chunkedUpload.ts` (resumable chunked upload; the upload ID stays in localStorage), `src/lib/uploadManager.ts` (imports keep running across pages) and `src/pages/app/ProjectVideo.tsx` (`/app/projects/:id/video`: upload progress, resume, live ingestion progress, the player and the failed or cancelled states).
+  - Ingestion progress and player (T4.5): `src/lib/jobProgress.ts` (the progress WebSocket, opened again after a lost connection), `src/hooks/useIngestionJob.ts` (the project's ingestion job kept up to date by it), `src/components/IngestionProgress.tsx` (bar with the current step and a cancel button) and `src/components/VideoPlayer.tsx` (proxy and waveform from the signed links of `GET /projects/{id}/media`; asks for new links when they expire). The waveform JSON is read with a plain `fetch`, not `apiFetch`: it lives on the media host, and extra headers would trigger a CORS preflight that the media router refuses.
 - `traefik/` — reverse proxy (T4.36): `dynamic/tls.yml` (TLS options and certificate), `generate-dev-cert.sh` (self-signed certificate in `traefik/certs/`, kept out of git).
 - Configuration: `docker-compose.yml`, `docker-compose.override.yml` (development only: host ports on 127.0.0.1), `.env.example`, `backend/requirements.txt`, `backend/Dockerfile`, `frontend/package.json`, `frontend/.oxlintrc.json`, `frontend/tsconfig*.json`.
 - Durable media lives in SeaweedFS (`S3_BUCKET`, the `seaweedfs_data` Docker volume), encrypted at rest. `/data/media` (`MEDIA_ROOT`, the `media_data` Docker volume) only holds the files of a running job.
@@ -82,7 +84,7 @@ Early stage: video ingestion (FR02) runs end to end on PostgreSQL, RabbitMQ and 
 ## Commands
 
 Stack: Traefik is the entry point (https://localhost for the frontend, https://localhost/api for the backend, https://media.localhost for signed media links, https://auth.localhost for Keycloak; README "Endereços"). In development `docker-compose.override.yml` also publishes on 127.0.0.1: frontend :5173, backend :8000, Postgres :5432, RabbitMQ AMQP :5672 and management UI :15672, SeaweedFS S3 API :8333, Keycloak admin :8080; plus the `ingestion-worker` service:
-- `sh traefik/generate-dev-cert.sh` — once, before the first start: the self-signed certificate for HTTPS.
+- `sh traefik/generate-dev-cert.sh` — once, before the first start: the self-signed certificate for HTTPS. Unless the browser trusts it, accept it once at https://localhost, https://auth.localhost and https://media.localhost: the video and waveform load from the media host inside the page, so they fail with no warning shown.
 - `docker compose up --build` — start everything; backend and frontend hot-reload via bind mounts.
 - `docker compose down -v` — stop and delete volumes (DB, RabbitMQ, media).
 

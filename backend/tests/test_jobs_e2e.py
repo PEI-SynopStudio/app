@@ -87,7 +87,7 @@ def scripted_pipeline(monkeypatch):
     """Replace the media pipeline of the worker: each job only emits the events given for it."""
     runs = {}
 
-    def run(storage, object_storage, request, emit):
+    def run(storage, object_storage, request, emit, cancelled=None):
         for event in runs.get(str(request.job_id), lambda job_id: [])(request.job_id):
             emit(event)
 
@@ -173,7 +173,7 @@ def test_failed_job_keeps_its_error_and_frees_the_project(stack, scripted_pipeli
 
 
 def test_cancelled_job_ignores_the_worker_events(stack, scripted_pipeline, session_factory, db, queues):
-    """The worker does not know about the cancellation; its events arrive late and change nothing."""
+    """No worker listens when the job is cancelled, so it runs anyway; its events arrive late and change nothing."""
     client, _ = stack
     project_id, job_id = submit(client)
     scripted_pipeline[job_id] = successful_run

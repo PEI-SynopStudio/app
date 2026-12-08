@@ -119,6 +119,7 @@ Libraries come from the MS3 licence audit. Which worker uses each library is inf
    - Lightweight proxy (e.g. 720p H.264) and keyframe index for browser playback.
    - Technical metadata saved; an event triggers transcription.
    - Progress messages pushed to the UI ("Downloading from URL", "Extracting Audio").
+   - The user can cancel a running ingestion: the backend marks the job cancelled and broadcasts it to the workers; the Ingestion worker stops at its next progress report and removes the job's files.
 3. **Parse context documents (FR03).** PDF, PPTX, DOCX, TXT → keyword and entity lexicon per project.
 4. **Transcribe and diarize (FR04, FR05).** Word- and sentence-level timestamps; default European Portuguese, extensible to other languages; acoustic context profile tags.
 5. **Refine terminology (FR06).** Low-confidence words compared against the project lexicon.

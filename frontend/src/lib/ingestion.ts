@@ -1,6 +1,8 @@
-// Video ingestion (FR02): chunked upload, link import and the latest ingestion job of a project.
-// Source: backend/app/api/uploads.py, backend/app/api/ingestion.py, backend/app/schemas/job.py,
-// backend/app/services/video/metadata.py; routes from backend/app/core/config.py (UPLOADS_ROUTE, ...).
+// Video ingestion (FR02): chunked upload, link import, the latest ingestion job of a project, its cancellation
+// and the signed links of the finished video and waveform (T4.5).
+// Source: backend/app/api/uploads.py, backend/app/api/ingestion.py, backend/app/api/jobs.py,
+// backend/app/schemas/job.py, backend/app/services/video/metadata.py, backend/app/services/video/playback.py;
+// routes from backend/app/core/config.py (UPLOADS_ROUTE, MEDIA_ROUTE, JOB_CANCEL_ROUTE, ...).
 
 import {
   ACCEPT_HEADER,
@@ -24,6 +26,8 @@ const ROUTES = {
   complete: (projectId: string, uploadId: string) => `${ROUTES.upload(projectId, uploadId)}/complete`,
   urlIngestion: (projectId: string) => `${PROJECTS_ROUTE}/${projectId}/ingestions/url`,
   ingestion: (projectId: string) => `${PROJECTS_ROUTE}/${projectId}/ingestion`,
+  media: (projectId: string) => `${PROJECTS_ROUTE}/${projectId}/media`,
+  cancelJob: (projectId: string, jobId: string) => `${PROJECTS_ROUTE}/${projectId}/jobs/${jobId}/cancel`,
 } as const;
 
 /** The multipart field that carries a chunk (the "chunk" parameter of upload_chunk). */
@@ -65,7 +69,7 @@ export type JobErrorCode =
   | "model_unavailable"
   | "llm_invalid_response";
 
-/** JobStatusResponseSchema; progress values go from 0 to 1. */
+/** JobStatusResponseSchema; progress and step_progress go from 0 to 100 (PROGRESS_MIN, PROGRESS_MAX). */
 export interface Job {
   job_id: string;
   project_id: string;
@@ -108,6 +112,20 @@ export interface TechnicalMetadata {
 export interface IngestionOverview {
   job: Job;
   metadata: TechnicalMetadata | null;
+}
+
+/** MediaLinks: signed, temporary links to the finished video; ask again before expires_in_seconds runs out. */
+export interface MediaLinks {
+  proxy_url: string;
+  waveform_url: string;
+  expires_in_seconds: number;
+}
+
+/** Waveform (waveform.json): the peak and RMS level of each window of window_seconds, in order. */
+export interface Waveform {
+  window_seconds: number;
+  peaks: number[];
+  rms: number[];
 }
 
 /** An upload session; missing_chunks lists what is still to send, so an interrupted upload can resume. */
@@ -156,6 +174,36 @@ export async function readIngestion(projectId: string): Promise<IngestionOvervie
     if (error instanceof ApiError && error.status === HTTP_STATUS.notFound) return null;
     throw error;
   }
+}
+
+/** The job updated last among those given, skipping nulls; ties keep the first. Null when there is none. */
+export function newestJob(...jobs: (Job | null)[]): Job | null {
+  let newest: Job | null = null;
+  for (const job of jobs) {
+    if (job && (!newest || Date.parse(job.updated_at) > Date.parse(newest.updated_at))) newest = job;
+  }
+  return newest;
+}
+
+/** Cancels an active job; a 409 means it had already ended. The answer is the job, now cancelled. */
+export function cancelJob(projectId: string, jobId: string): Promise<Job> {
+  return apiFetch<Job>(ROUTES.cancelJob(projectId, jobId), { method: "POST" });
+}
+
+/** Signed links to the proxy video and the waveform; a 409 means the video is not ready yet. */
+export function readMediaLinks(projectId: string): Promise<MediaLinks> {
+  return apiFetch<MediaLinks>(ROUTES.media(projectId));
+}
+
+/**
+ * Reads the waveform from its signed link, on the media host rather than /api.
+ * A plain GET with no headers of its own, so the browser sends no CORS preflight (the media router only
+ * accepts GET and HEAD) and no cookie: the signature in the link is the only credential.
+ */
+export async function readWaveform(waveformUrl: string, signal?: AbortSignal): Promise<Waveform> {
+  const response = await fetch(waveformUrl, { credentials: "omit", signal });
+  if (!response.ok) throw new ApiError(response.status, null);
+  return (await response.json()) as Waveform;
 }
 
 export interface ChunkRequest {

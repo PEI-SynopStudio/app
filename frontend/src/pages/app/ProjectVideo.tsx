@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { FormSection } from "../../components/FormSection";
 import { IconArrowLeft, IconUpload } from "../../components/Icons";
+import { IngestionProgress } from "../../components/IngestionProgress";
 import { UploadProgress } from "../../components/UploadProgress";
+import { VideoPlayer } from "../../components/VideoPlayer";
 import { VideoRangeField } from "../../components/VideoRangeField";
 import { VideoSourceField, type VideoSource } from "../../components/VideoSourceField";
+import { useIngestionJob } from "../../hooks/useIngestionJob";
 import { usePageEnter } from "../../hooks/useMotion";
 import { useProjectIngestion } from "../../hooks/useProjectIngestion";
 import { ApiError, HTTP_STATUS } from "../../lib/api";
 import { forgetPendingUpload, isSameFile, readPendingUpload, type PendingUpload } from "../../lib/chunkedUpload";
-import { readIngestion, type Job, type JobStatus, type TechnicalMetadata } from "../../lib/ingestion";
+import { newestJob, readIngestion, type Job, type JobStatus, type TechnicalMetadata } from "../../lib/ingestion";
 import { jobErrorMessage } from "../../lib/ingestionErrors";
 import { PATHS } from "../../lib/paths";
 import { fetchProject, type Project } from "../../lib/projects";
@@ -32,8 +35,9 @@ const MESSAGES = {
   loadFailed: "The project couldn't be loaded. Check your connection and try again.",
   sourceMissing: "Add a video file or a link to continue.",
   submitting: "Starting the import…",
-  waiting: "Waiting for the server to pick it up…",
-  keepsRunning: "The import runs on the server, so you can leave this page.",
+  failedTitle: "Ingestion failed",
+  cancelledTitle: "Import cancelled",
+  cancelledText: "Choose a video to import it again.",
 } as const;
 
 const wrongFileMessage = (pending: PendingUpload) =>
@@ -54,7 +58,9 @@ type View =
   | { kind: "resume"; pending: PendingUpload }
   | { kind: "started"; job: Job }
   | { kind: "ready"; metadata: TechnicalMetadata | null }
-  | { kind: "pick"; failure: string | null };
+  | { kind: "failed"; message: string }
+  | { kind: "cancelled" }
+  | { kind: "pick" };
 
 /** The project's video: importing it (upload or link) and where its ingestion stands (FR02). */
 export function ProjectVideo() {
@@ -80,7 +86,7 @@ export function ProjectVideo() {
     };
   }, [projectId, version]);
 
-  const reload = () => setVersion((current) => current + 1);
+  const reload = useCallback(() => setVersion((current) => current + 1), []);
 
   if (load.status === "loading") {
     return (
@@ -125,8 +131,18 @@ function VideoView({ project, job: loadedJob, metadata, onReload }: VideoViewPro
 
   usePageEnter(pageRef);
 
-  const job = newest(task?.phase === "started" ? task.job : null, loadedJob);
+  // The job as the cancel request left it, so the page changes before the WebSocket says so.
+  const [cancelledJob, setCancelledJob] = useState<Job | null>(null);
+  const known = newestJob(task?.phase === "started" ? task.job : null, loadedJob, cancelledJob);
+  const job = useIngestionJob(project.id, known);
   const view = viewOf(task, pending, job, metadata);
+
+  // The video finished while this page was open: read its metadata again, only the server has it.
+  const finishedHere =
+    job?.status === "completed" && !(loadedJob?.job_id === job.job_id && loadedJob.status === "completed");
+  useEffect(() => {
+    if (finishedHere) onReload();
+  }, [finishedHere, onReload]);
 
   function cancel() {
     cancelIngestion(project.id);
@@ -180,26 +196,34 @@ function VideoView({ project, job: loadedJob, metadata, onReload }: VideoViewPro
       content = <ResumeUpload pending={view.pending} onResume={resume} onDiscard={discardPending} />;
       break;
     case "started":
-      content = (
-        <StatusPanel
-          title="Ingestion started"
-          actions={
-            // T4.5 replaces this with live progress from the WebSocket.
-            <button type="button" className="btn btn--ghost btn--sm" onClick={onReload}>
-              Check again
-            </button>
-          }
-        >
-          {view.job.status === "processing" && view.job.message ? view.job.message : MESSAGES.waiting}{" "}
-          {MESSAGES.keepsRunning}
-        </StatusPanel>
-      );
+      content = <IngestionProgress projectId={project.id} job={view.job} onCancelled={setCancelledJob} />;
       break;
     case "ready":
-      content = <StatusPanel title="Video ready">{view.metadata && describeVideo(view.metadata)}</StatusPanel>;
+      content = (
+        <>
+          <VideoPlayer projectId={project.id} />
+          {view.metadata && <p className="field__hint">{describeVideo(view.metadata)}</p>}
+        </>
+      );
+      break;
+    case "failed":
+      content = (
+        <>
+          <StatusPanel title={MESSAGES.failedTitle}>{view.message}</StatusPanel>
+          <VideoPicker onStart={start} />
+        </>
+      );
+      break;
+    case "cancelled":
+      content = (
+        <>
+          <StatusPanel title={MESSAGES.cancelledTitle}>{MESSAGES.cancelledText}</StatusPanel>
+          <VideoPicker onStart={start} />
+        </>
+      );
       break;
     case "pick":
-      content = <VideoPicker failure={view.failure} onStart={start} />;
+      content = <VideoPicker onStart={start} />;
       break;
   }
 
@@ -238,13 +262,9 @@ function viewOf(
   if (pending && !task) return { kind: "resume", pending };
   if (job && ACTIVE_STATUSES.includes(job.status)) return { kind: "started", job };
   if (job?.status === "completed") return { kind: "ready", metadata };
-  return { kind: "pick", failure: job?.status === "failed" ? jobErrorMessage(job) : null };
-}
-
-/** The job updated last: the one this tab started, or the one read from the server. */
-function newest(a: Job | null, b: Job | null): Job | null {
-  if (!a || !b) return a ?? b;
-  return Date.parse(a.updated_at) >= Date.parse(b.updated_at) ? a : b;
+  if (job?.status === "failed") return { kind: "failed", message: jobErrorMessage(job) };
+  if (job?.status === "cancelled") return { kind: "cancelled" };
+  return { kind: "pick" };
 }
 
 /** "1:12:48 · 1920×1080 · mov,mp4,m4a,3gp,3g2,mj2" */
@@ -276,12 +296,11 @@ function StatusPanel({ title, children, actions }: StatusPanelProps) {
 }
 
 interface VideoPickerProps {
-  failure: string | null;
   onStart: (source: VideoSource, range: ImportRange) => void;
 }
 
-/** Choose a video for a project that has none yet, or whose last import failed. */
-function VideoPicker({ failure, onStart }: VideoPickerProps) {
+/** Choose a video for a project that has none yet, or whose last import failed or was cancelled. */
+function VideoPicker({ onStart }: VideoPickerProps) {
   const [source, setSource] = useState<VideoSource | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Empty = the whole video; null = the typed times aren't a valid range yet (the field says why).
@@ -294,11 +313,6 @@ function VideoPicker({ failure, onStart }: VideoPickerProps) {
 
   return (
     <>
-      {failure && (
-        <p className="form-error" role="alert">
-          {failure}
-        </p>
-      )}
       <VideoSourceField onChange={changeSource} error={error} onError={setError} />
       {source && <VideoRangeField source={source} value={range ?? {}} onChange={setRange} />}
       <div className="form-actions">
