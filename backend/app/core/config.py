@@ -1306,6 +1306,8 @@ AUDIT_DETAIL_KEYS = "keys"
 # Field of a stored RenderedFile that holds its object storage key.
 RENDER_FILE_KEY_FIELD = "key"
 AUDIT_CLIP_RENDER_COMPLETED_FIELDS = {"files", "parts"}
+RENDERS_ROUTE_TAG = "renders"
+CLIP_RENDER_ROUTE = "/{project_id}/clips/{clip_id}/render"
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:
