@@ -152,4 +152,5 @@ def _word(word: TranscriptWord) -> transcript_api.TranscriptWordResponse:
         end=word.end_seconds,
         confidence=word.confidence,
         aligned=word.aligned,
+        speaker=word.speaker,
     )

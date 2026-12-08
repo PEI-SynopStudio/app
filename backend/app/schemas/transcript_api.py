@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
-
 from pydantic import ConfigDict, Field
 
 from app.core.config import SEGMENT_MIN_WORDS, TRANSCRIPT_WORD_MAX_LENGTH, TRANSCRIPT_WORD_PATTERN
@@ -13,7 +11,6 @@ class TranscriptWordResponse(TranscriptWord):
     """A word as the API shows it: clips point to its position; its speaker stays empty until diarization (T4.8)."""
 
     position: Position
-    speaker: Optional[str] = None
 
 
 class TranscriptSegmentResponse(TranscriptSegment):

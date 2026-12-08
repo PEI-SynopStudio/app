@@ -9,6 +9,7 @@ from app.database.models import AuditLog, Job, Transcript, TranscriptWord
 from app.main import app
 from app.schemas.clips import ClipOptions
 from app.schemas.job import ClipProposalParams, IngestionParams
+from app.schemas.transcript import TranscriptDocument
 from app.services.auth.auth import actor_hash
 from app.services.storage.object_storage import get_object_storage
 from app.services.workflow.jobs import ClipProposalAlreadyRunningError, apply_job_event, create_ingestion_job
@@ -263,3 +264,19 @@ def test_the_topics_are_listed_in_order(client, proposed):
         "position": 0, "first_sentence": 0, "last_sentence": 1, "start": 1.0, "end": 2.65, "title": "Abertura"
     }
     assert (topic["ai_generated"], topic["llm_provider"], topic["llm_model"]) == (True, "fake", "fake-model")
+
+
+def test_the_snapshot_keeps_the_speakers_of_the_words(client, stored, dispatcher, db):
+    project_id, object_storage = stored
+    words = db.scalars(select(TranscriptWord).order_by(TranscriptWord.position)).all()
+    for word, speaker in zip(words, ("SPEAKER_01", "SPEAKER_01", "SPEAKER_02", None)):
+        word.speaker = speaker
+    db.commit()
+
+    client.post(clips_url(project_id), json=CLIPS_BODY)
+
+    [request] = dispatcher.requests
+    snapshot = TranscriptDocument.model_validate_json(object_storage.objects[(project_id, request.transcript_key)])
+    assert [word.speaker for segment in snapshot.segments for word in segment.words] == [
+        "SPEAKER_01", "SPEAKER_01", "SPEAKER_02", None,
+    ]
