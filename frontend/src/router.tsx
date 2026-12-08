@@ -5,6 +5,7 @@ import { AppLayout } from "./layouts/AppLayout";
 import { RootLayout } from "./layouts/RootLayout";
 import { ClipEditor } from "./pages/app/ClipEditor";
 import { ClipDetail } from "./pages/app/ClipDetail";
+import { ClipSettings } from "./pages/app/ClipSettings";
 import { NewProject } from "./pages/app/NewProject";
 import { ProjectDetail } from "./pages/app/ProjectDetail";
 import { ProjectVideo } from "./pages/app/ProjectVideo";
@@ -54,6 +55,7 @@ export const router = createBrowserRouter([
               { path: "summarize", element: <Summarize /> },
               { path: "projects/:projectId", element: <ProjectDetail /> },
               { path: "projects/:projectId/video", element: <ProjectVideo /> },
+              { path: "projects/:projectId/clips/new", element: <ClipSettings /> },
               { path: "projects/:projectId/clips/:clipId", element: <ClipDetail /> },
               { path: "settings", element: <Settings /> },
             ],
