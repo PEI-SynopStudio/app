@@ -14,6 +14,7 @@ Early stage: video ingestion (FR02) runs end to end on PostgreSQL, RabbitMQ and 
 - `docs/architecture.md` — target components, worker responsibilities, libraries per worker, end-to-end processing flow, open design points. Read before adding services, workers, queues or storage.
 - `docs/llm-contract.md` — contract for AI clip generation (T4.11–T4.16): sentences, data formats, LLM interface, step functions and their owners, validation, the clip proposal job, database, audit log, API and `config.py` names. Read before working on the LLM layer or clip generation; changing it needs a contract pull request approved by both owners.
 - `docs/security-checks.md` — the T4.29 security checks: what each one covers, where it runs, its result and the accepted exceptions. Update it when a route, upload rule or proxy setting changes.
+- `docs/evaluation-dataset.md` — the T4.26 evaluation dataset used by the AI evaluation (T4.27): shared folder layout, annotation format, transcription rules and what makes a good clip. Update it together with `backend/app/schemas/evaluation.py`; format changes need T4.27's agreement.
 
 ## Domain rules that affect code
 
@@ -68,15 +69,15 @@ Early stage: video ingestion (FR02) runs end to end on PostgreSQL, RabbitMQ and 
 - `backend/app/services/workflow/jobs.py` — creates jobs and applies status changes and worker events on the `jobs` table.
 - `backend/app/services/workflow/ingestion_results.py` — reflects ingestion jobs on the project and media asset (FR02 steps 3 and 6).
 - `backend/app/services/workflow/submission.py` — creates the media asset and job of an ingestion and hands it to the dispatcher.
-- `backend/app/schemas/` — job contracts: enums, API and broker messages, timecodes. `clips.py` holds the clip generation formats shared by the LLM steps, validation and the clip proposal job (`docs/llm-contract.md`, section 6).
+- `backend/app/schemas/` — job contracts: enums, API and broker messages, timecodes. `clips.py` holds the clip generation formats shared by the LLM steps, validation and the clip proposal job (`docs/llm-contract.md`, section 6). `evaluation.py` holds the evaluation dataset format (T4.26, `docs/evaluation-dataset.md`): `EvaluationAnnotation` for one recording and `EvaluationDataset` for the whole dataset.
 - `backend/app/core/exceptions.py` — domain exceptions of the job model.
 - `backend/app/database/` — SQLAlchemy base, session (`get_db`) and `models/`.
 - `backend/migrations/` — Alembic migrations; `alembic upgrade head` runs when the backend starts.
 - `backend/app/workers/job_worker.py` — base of every worker: takes one job at a time, sends its events back and listens for cancellations; `run_job` gets a `threading.Event` that is set when its job is cancelled, also while it was still queued.
 - `backend/app/workers/ingestion_worker.py` — RabbitMQ worker that runs the ingestion; it never touches PostgreSQL and runs from the backend image.
 - `backend/app/auth`, `backend/app/services/users` — empty packages reserved for auth and users.
-- `backend/tests/` — pytest tests; `conftest.py` puts the backend root on `sys.path`. `in_process_dispatcher.py` and `in_memory_object_storage.py` are stand-ins for the broker and SeaweedFS in API tests. `fake_llm_provider.py` replies with scripted LLM answers, so no test needs a model or network; `data/clips/short_transcript.json` is a synthetic transcript for the clip generation tests. `data/llm/prompts/` holds the prompt files of the LLM layer tests.
-- `frontend/` — React 19 + TypeScript + Vite. Pages still use `src/data/mock.ts`, except sign-in, project creation, video import, clip settings and clip proposals:
+- `backend/tests/` — pytest tests; `conftest.py` puts the backend root on `sys.path`. `in_process_dispatcher.py` and `in_memory_object_storage.py` are stand-ins for the broker and SeaweedFS in API tests. `fake_llm_provider.py` replies with scripted LLM answers, so no test needs a model or network; `data/clips/short_transcript.json` is a synthetic transcript for the clip generation tests. `data/llm/prompts/` holds the prompt files of the LLM layer tests. `data/evaluation/example_annotation.json` is a synthetic annotation of the evaluation dataset, the model annotators copy.
+- `frontend/` — React 19 + TypeScript + Vite. Pages still use `src/data/mock.ts`, except sign-in, project creation and video import:
   - `src/lib/api.ts` — `apiFetch`: calls the backend under `/api` with the session cookie (no tokens in the browser); a 401 goes to the login page.
   - `src/lib/auth.ts`, `src/lib/paths.ts` — sign-in, sign-up, sign-out and account deletion through the backend and Keycloak; frontend paths and the `next` check.
   - `src/auth/` — route loaders (`requireUser`, `redirectIfSignedIn`), `useCurrentUser` and the session check screens.
@@ -109,6 +110,7 @@ Backend tests run with pytest in a local venv (from `backend/`); pytest stays ou
 - `tests/test_clip_candidates_real.py` (marker `llm`, same conditions) runs topics, candidates and validation with the real model and prints the clips and the discarded candidates; `TEST_LLM_CLIP_TOPIC` sets the requested subject. Run it on the VM whenever the candidate prompt changes; the log holds transcript text and is never committed.
 - `tests/test_clip_rating_real.py` (marker `llm`, same conditions) runs topics, candidates, validation, rating and ranking with the real model and prints each clip's score and ratings; `TEST_LLM_CLIP_TOPIC` sets the requested subject. Run it on the VM whenever the rating prompt changes; the log holds transcript text and is never committed.
 - `tests/test_speech_diarization_real.py` (marker `diarization`) runs the real pyannote model only when `TEST_DIARIZATION_MODEL` and `TEST_DIARIZATION_WAV` (a 16 kHz mono WAV) are set, never in CI, and prints the turns and the time taken. Run it on the VM in the backend image with the `speech_models` volume mounted.
+- `tests/test_evaluation_dataset.py` checks the evaluation dataset format on the synthetic example (no services needed). It also checks the real annotations, their file names and their permission documents, only when `EVALUATION_DATASET_DIR` points to the `annotations` folder of the shared folder; never in CI (`docs/evaluation-dataset.md`, section 5).
 
 Frontend (in `frontend/`):
 - `npm run dev` — Vite dev server
