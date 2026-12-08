@@ -1884,3 +1884,43 @@
 .badge--ai::before {
   display: none;
 }
+
+/* ---------- Proposals page ---------- */
+.proposals__intro {
+  display: grid;
+  gap: 10px;
+}
+
+.proposals__request {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.proposals {
+  display: grid;
+  grid-template-columns: minmax(320px, 5fr) minmax(0, 7fr);
+  align-items: start;
+  gap: 28px;
+}
+
+.proposals__player {
+  position: sticky;
+  top: calc(var(--header-h) + 16px);
+  display: grid;
+  gap: 12px;
+}
+
+.proposals__list {
+  display: grid;
+  gap: 16px;
+}
+
+@media (max-width: 1099px) {
+  .proposals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .proposals__player {
+    position: static;
+  }
+}
