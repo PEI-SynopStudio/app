@@ -1,5 +1,6 @@
+import re
 from decimal import ROUND_HALF_UP, Decimal
-from typing import List, Optional, Sequence
+from typing import Iterable, List, Optional, Sequence
 
 from app.core.config import (
     FIRST_POSITION,
@@ -17,9 +18,13 @@ from app.core.config import (
     SENTENCE_WORD_SEPARATOR,
     SEXAGESIMAL_BASE,
     TRANSCRIPT_TIME_DECIMALS,
+    WORD_ATTACHED_GAP_PATTERN,
+    WORD_ATTACHED_GAP_REPLACEMENT,
 )
 from app.schemas.clips import Sentence
 from app.schemas.transcript import TranscriptDocument, TranscriptWord
+
+_ATTACHED_GAP = re.compile(WORD_ATTACHED_GAP_PATTERN)
 
 
 def build_sentences(document: TranscriptDocument) -> List[Sentence]:
@@ -38,6 +43,17 @@ def format_sentences(sentences: Sequence[Sentence]) -> str:
     return PROMPT_SENTENCE_SEPARATOR.join(_line(sentence) for sentence in sentences)
 
 
+# Join transcript words into text, keeping hyphenated words whole ("motiva" + "-nos" → "motiva-nos").
+# Source: docs/llm-contract.md section 5.1 (Sentence.text).
+def join_words(words: Iterable[str]) -> str:
+    """The words joined with SENTENCE_WORD_SEPARATOR, except before a word that starts with a hyphen and a letter.
+
+    Whisper splits enclitics and hyphenated compounds into words of their own ("-nos", "-a", "-dia").
+    A lone "-" (a dash between words) and a negative number ("-5") keep their separator.
+    """
+    return _ATTACHED_GAP.sub(WORD_ATTACHED_GAP_REPLACEMENT, SENTENCE_WORD_SEPARATOR.join(words))
+
+
 def _ends_sentence(first: TranscriptWord, word: TranscriptWord, following: TranscriptWord, word_count: int) -> bool:
     return (
         (word.text.endswith(SENTENCE_END_CHARACTERS) and word.text.lower() not in SENTENCE_ABBREVIATIONS)
@@ -54,7 +70,7 @@ def _sentence(index: int, words: Sequence[TranscriptWord], first: int, last: int
         last_word=last,
         start=words[first].start,
         end=words[last].end,
-        text=SENTENCE_WORD_SEPARATOR.join(word.text for word in words[first : last + 1]),
+        text=join_words(word.text for word in words[first : last + 1]),
     )
 
 

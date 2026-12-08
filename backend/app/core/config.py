@@ -1126,6 +1126,16 @@ CLIP_MAX_PROPOSALS = 10
 CLIP_SCORE_DECIMALS = 3
 ERROR_CLIP_RATING_UNKNOWN = "Clip rating refers to clip {position}, which is not among the clips."
 ERROR_CLIP_RATING_DUPLICATE = "Clip {position} has more than one rating."
+# Clip proposal pipeline (T4.16b, docs/llm-contract.md section 11.3).
+# Shown to the user when the model server cannot be reached; the details go to the worker log only.
+ERROR_LLM_UNAVAILABLE = "The language model is unavailable right now; please try again later."
+ERROR_CLIP_TRANSCRIPT_KEY_MISSING = "The job has no transcript snapshot to read."
+ERROR_CLIP_PROPOSAL_INTERNAL = "Unexpected error while proposing clips; see the worker logs."
+LOG_CLIP_PROPOSAL_FAILED = "Clip proposal failed for project %s"
+# Counts only: the log never holds transcript text.
+LOG_CLIP_PROPOSAL_COMPLETED = (
+    "Clip proposal job %s: topics=%d, candidates=%d, clips=%d, discarded=%s, llm_calls=%d, llm_seconds=%.2f"
+)
 
 
 @dataclass(frozen=True)
@@ -1153,6 +1163,10 @@ SENTENCE_MAX_PAUSE_SECONDS = 2.0
 SENTENCE_MAX_WORDS = 60
 SENTENCE_MAX_SECONDS = 20.0
 SENTENCE_WORD_SEPARATOR = " "
+# Whisper gives the hyphenated part of a word as a word of its own ("motiva", "-nos"): no separator before it.
+# A lone "-" (a dash between words) and a negative number ("-5") keep their space.
+WORD_ATTACHED_GAP_PATTERN = r" (?=-[^\W\d_])"
+WORD_ATTACHED_GAP_REPLACEMENT = ""
 PROMPT_TIMECODE_FORMAT = "{minutes:02d}:{seconds:02d}"
 PROMPT_TIMECODE_FORMAT_HOURS = "{hours}:{minutes:02d}:{seconds:02d}"
 PROMPT_SENTENCE_LINE = "[{index}] ({start}, {duration}s) {speaker}: {text}"
@@ -1165,6 +1179,13 @@ TOPIC_MIN_SECONDS = 60
 ERROR_TOPICS_NO_SENTENCES = "The transcript has no sentences to split into topics."
 CLIP_MAX_CANDIDATES_PER_TOPIC = 3
 PROMPT_NOT_SET = "not specified"
+CLIP_RATING_BATCH_SIZE = 8
+PROMPT_CLIP_HEADER = "Clip {number} ({duration} s):"
+PROMPT_CLIP_CUT = "\n(the clip skips part of the talk here)\n"
+PROMPT_CLIP_SEPARATOR = "\n\n"
+PROMPT_CRITERIA_SEPARATOR = ", "
+LOG_CLIP_RATING_IGNORED = "Rating for clip %s ignored: the batch has %d clip(s) and each clip is rated once"
+DEFAULT_CLIP_RANKING_ENABLED = "false"
 TABLE_TOPICS = "topics"
 FK_TOPIC_ID = f"{TABLE_TOPICS}.id"
 CLIPS_STATUS_INDEX = "ix_clips_project_id_status"
@@ -1299,6 +1320,7 @@ class Settings:
     login_request_ttl_seconds: int
     reauth_max_age_seconds: int
     llm_log_content: bool
+    clip_ranking_enabled: bool
     llm_config_file: Path
     llm_profile: Optional[str]  # None: default_profile of the file
     llm_base_url: Optional[str]  # None: the profile's value
@@ -1366,6 +1388,8 @@ def get_settings() -> Settings:
         ),
         reauth_max_age_seconds=int(os.environ.get("REAUTH_MAX_AGE_SECONDS", DEFAULT_REAUTH_MAX_AGE_SECONDS)),
         llm_log_content=os.environ.get("LLM_LOG_CONTENT", DEFAULT_LLM_LOG_CONTENT).lower() == ENV_TRUE_VALUE,
+        clip_ranking_enabled=os.environ.get("CLIP_RANKING_ENABLED", DEFAULT_CLIP_RANKING_ENABLED).lower()
+        == ENV_TRUE_VALUE,
         llm_config_file=Path(_optional_env("LLM_CONFIG_FILE") or DEFAULT_LLM_CONFIG_FILE),
         llm_profile=_optional_env("LLM_PROFILE"),
         llm_base_url=_optional_env("LLM_BASE_URL"),

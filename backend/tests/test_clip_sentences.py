@@ -2,7 +2,7 @@ from pathlib import Path
 
 from app.schemas.clips import Sentence
 from app.schemas.transcript import TranscriptDocument, TranscriptSegment, TranscriptWord
-from app.services.clips.sentences import build_sentences, format_sentences
+from app.services.clips.sentences import build_sentences, format_sentences, join_words
 
 SHORT_TRANSCRIPT = Path(__file__).parent / "data" / "clips" / "short_transcript.json"
 
@@ -144,3 +144,28 @@ def test_speaker_is_shown_when_known():
     text = format_sentences([sentence(42, 723.48, 727.6, "Inflation was lower.", speaker="Speaker 1")])
 
     assert text == "[42] (12:03, 4s) Speaker 1: Inflation was lower."
+
+
+
+def test_hyphenated_words_stay_whole_in_the_sentence_text():
+    sentences = build_sentences(document([
+        ("Isto", 0.0, 0.3),
+        ("motiva", 0.3, 0.7),
+        ("-nos", 0.7, 0.9),
+        ("no", 0.9, 1.0),
+        ("dia", 1.0, 1.2),
+        ("-a", 1.2, 1.3),
+        ("-dia.", 1.3, 1.6),
+    ]))
+
+    assert [(item.text, item.first_word, item.last_word) for item in sentences] == [
+        ("Isto motiva-nos no dia-a-dia.", 0, 6)
+    ]
+
+
+def test_a_dash_between_words_and_a_negative_number_keep_their_space():
+    assert join_words(["Lisboa", "-", "Porto", "com", "-5", "graus."]) == "Lisboa - Porto com -5 graus."
+
+
+def test_every_hyphenated_part_of_a_word_is_attached():
+    assert join_words(["Fá", "-lo", "-ão", "amanhã."]) == "Fá-lo-ão amanhã."

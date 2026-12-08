@@ -26,12 +26,12 @@ def _prompt(topic: Topic, sentences: Sequence[Sentence], options: ClipOptions, l
         sentences=format_sentences(sentences[topic.first_sentence : topic.last_sentence + 1]),
         min_duration_seconds=str(options.min_duration_seconds),
         max_duration_seconds=str(options.max_duration_seconds),
-        topic=_option(options.topic),
-        audience=_option(options.audience),
+        topic=prompt_option(options.topic),
+        audience=prompt_option(options.audience),
         max_candidates=str(CLIP_MAX_CANDIDATES_PER_TOPIC),
     )
 
 
-def _option(text: Optional[str]) -> str:
+def prompt_option(text: Optional[str]) -> str:
     cleaned = clean_user_text(text) if text else ""
     return cleaned or PROMPT_NOT_SET

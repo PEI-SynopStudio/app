@@ -193,6 +193,19 @@ def test_a_clip_shows_the_current_words_of_the_transcript(client, proposed, db):
     assert clip["intervals"][0]["text"] == "Bom dias. Em 2024."
 
 
+
+def test_a_hyphenated_word_stays_whole_in_the_clip_text(client, proposed, db):
+    project_id, _ = proposed
+    [clip_id, _] = clip_ids(client, project_id)
+    db.scalar(select(TranscriptWord).where(TranscriptWord.position == 0)).text = "Motiva"
+    db.scalar(select(TranscriptWord).where(TranscriptWord.position == 1)).text = "-nos."
+    db.commit()
+
+    clip = client.get(f"{clips_url(project_id)}/{clip_id}").json()
+
+    assert clip["intervals"][0]["text"] == "Motiva-nos. Em 2024."
+
+
 @pytest.mark.parametrize("status, action", [
     ("approved", AuditAction.CLIP_APPROVED),
     ("rejected", AuditAction.CLIP_REJECTED),

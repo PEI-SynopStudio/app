@@ -253,13 +253,14 @@ def test_unreachable_broker_answers_503_and_fails_the_job(client):
     assert (job["status"], job["error_code"]) == ("failed", "internal_error")
 
 
-def finished_video(db, project_id, status=MediaAssetStatus.READY):
+def finished_video(db, project_id, status=MediaAssetStatus.READY, time_start=None):
     asset = MediaAsset(
         project_id=uuid.UUID(project_id),
         source_type=SourceType.UPLOAD,
         file_name="lecture.mp4",
         status=status,
         proxy_key="proxy/proxy.mp4",
+        time_start_seconds=time_start,
     )
     db.add(asset)
     db.flush()
@@ -285,7 +286,16 @@ def test_media_links_are_temporary_and_name_the_right_files(client, db):
         "proxy_url": f"https://storage.test/{project_id}/proxy/proxy.mp4?type=video/mp4&expires=3600",
         "waveform_url": f"https://storage.test/{project_id}/analysis/waveform.json?type=application/json&expires=3600",
         "expires_in_seconds": 3600,
+        "time_offset_seconds": 0.0,
     }
+
+def test_media_links_tell_where_the_proxy_starts_in_the_original(client, db):
+    project_id = new_project(client)
+    finished_video(db, project_id, time_start=754.2)
+
+    response = client.get(f"/projects/{project_id}/media")
+
+    assert response.json()["time_offset_seconds"] == 754.2
 
 
 def test_media_links_wait_for_a_finished_video(client, db):
