@@ -15,7 +15,11 @@ from app.services.clips.clips import ClipNotFoundError, ClipsTranscriptNotReadyE
 from app.services.projects.documents import DocumentNotFoundError
 from app.services.projects.projects import LicenceNotConfirmedError, ProjectBusyError, ProjectNotFoundError
 from app.services.storage.object_storage import ObjectStorageError
-from app.services.transcripts.transcripts import TranscriptAlreadyExistsError, TranscriptNotFoundError
+from app.services.transcripts.transcripts import (
+    TranscriptAlreadyExistsError,
+    TranscriptNotFoundError,
+    TranscriptWordNotFoundError,
+)
 from app.services.video.playback import MediaNotReadyError
 from app.services.video.uploads import UploadIncompleteError, UploadNotFoundError
 from app.services.workflow.jobs import (
@@ -48,6 +52,7 @@ SERVICE_ERRORS = (
     DocumentNotFoundError,
     TranscriptNotFoundError,
     TranscriptAlreadyExistsError,
+    TranscriptWordNotFoundError,
 )
 
 
@@ -63,6 +68,7 @@ def http_error(exc: Exception) -> HTTPException:
             ClipNotFoundError,
             DocumentNotFoundError,
             TranscriptNotFoundError,
+            TranscriptWordNotFoundError,
         ),
     ):
         code = status.HTTP_404_NOT_FOUND

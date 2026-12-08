@@ -4,16 +4,24 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import (
+    AUDIT_DETAIL_NEW_TEXT,
+    AUDIT_DETAIL_OLD_TEXT,
+    AUDIT_DETAIL_TRANSCRIPT_ID,
+    AUDIT_DETAIL_WORD_POSITION,
     ERROR_MEDIA_NOT_READY,
     ERROR_TRANSCRIPT_ALREADY_EXISTS,
     ERROR_TRANSCRIPT_NOT_FOUND,
     ERROR_TRANSCRIPT_RANGE,
+    ERROR_TRANSCRIPT_WORD_NOT_FOUND,
+    SENTENCE_WORD_SEPARATOR,
+    AuditAction,
     MediaAssetStatus,
 )
 from app.database.models import Job, MediaAsset, Project, Transcript, TranscriptSegment, TranscriptWord, User
 from app.schemas import transcript as schema
 from app.schemas import transcript_api
 from app.schemas.clips import Sentence
+from app.services.audit.audit import record_audit
 from app.services.clips.sentences import build_sentences
 from app.services.projects.projects import get_project
 from app.services.video.playback import MediaNotReadyError
@@ -26,6 +34,10 @@ class TranscriptNotFoundError(LookupError):
 
 
 class TranscriptAlreadyExistsError(Exception):
+    pass
+
+
+class TranscriptWordNotFoundError(LookupError):
     pass
 
 
@@ -62,6 +74,45 @@ def request_transcription(
     if db.scalar(select(Transcript.id).where(Transcript.media_asset_id == asset.id)) is not None:
         raise TranscriptAlreadyExistsError(ERROR_TRANSCRIPT_ALREADY_EXISTS.format(project_id=project_id))
     return submit_transcription(db, dispatcher, asset, actor=actor)
+
+
+# Correct the text of one transcript word; its position, times and speaker stay, because clips point to them.
+# Source: T4.9 (MS4); FR11 (clip source intervals), FR18 (audit trail).
+def correct_word(
+    db: Session,
+    project_id: str,
+    position: int,
+    correction: transcript_api.TranscriptWordCorrection,
+    actor: Optional[User] = None,
+) -> transcript_api.TranscriptWordResponse:
+    """The stored transcript file stays as the AI wrote it; the same text again records nothing."""
+    project = get_project(db, project_id)
+    transcript = _latest_transcript(db, project)
+    query = (
+        select(TranscriptWord)
+        .where(TranscriptWord.transcript_id == transcript.id, TranscriptWord.position == position)
+        .with_for_update()
+    )
+    word = db.scalars(query).first()
+    if word is None:
+        raise TranscriptWordNotFoundError(ERROR_TRANSCRIPT_WORD_NOT_FOUND.format(project_id=project_id, position=position))
+    if word.text != correction.text:
+        record_audit(
+            db,
+            project.id,
+            AuditAction.TRANSCRIPT_WORD_CORRECTED,
+            {
+                AUDIT_DETAIL_TRANSCRIPT_ID: str(transcript.id),
+                AUDIT_DETAIL_WORD_POSITION: position,
+                AUDIT_DETAIL_OLD_TEXT: word.text,
+                AUDIT_DETAIL_NEW_TEXT: correction.text,
+            },
+            actor=actor,
+        )
+        word.text = correction.text
+        word.segment.text = SENTENCE_WORD_SEPARATOR.join(other.text for other in word.segment.words)
+        db.commit()
+    return _word(word)
 
 
 def _latest_transcript(db: Session, project: Project) -> Transcript:
