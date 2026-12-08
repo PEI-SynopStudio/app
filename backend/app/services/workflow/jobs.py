@@ -16,6 +16,7 @@ from app.core.config import (
     ERROR_CLIP_PROPOSAL_ALREADY_RUNNING,
     ERROR_INGESTION_ALREADY_RUNNING,
     ERROR_INGESTION_DURING_CLIP_PROPOSAL,
+    ERROR_INGESTION_DURING_RENDER,
     ERROR_INGESTION_DURING_TRANSCRIPTION,
     ERROR_TRANSCRIPTION_ALREADY_RUNNING,
     ERROR_INVALID_JOB_ID,
@@ -54,6 +55,7 @@ from app.services.storage.object_storage import ObjectStorage
 from app.services.workflow.dispatcher import JobDispatcher
 from app.services.workflow.clip_proposal_results import record_clip_proposal_outcome
 from app.services.workflow.ingestion_results import record_ingestion_outcome
+from app.services.workflow.render_results import record_clip_render_outcome
 from app.services.workflow.transcription_results import record_transcription_outcome
 from app.services.workflow.state_machine import ApplyResult, JobSnapshot, apply_event, change_status
 
@@ -69,6 +71,10 @@ class TranscriptionAlreadyRunningError(Exception):
 
 
 class ClipProposalAlreadyRunningError(Exception):
+    pass
+
+
+class ClipRenderAlreadyRunningError(Exception):
     pass
 
 
@@ -89,6 +95,7 @@ def create_ingestion_job(
     project = require_ingestion_allowed(db, project_id)
     _require_no_active_transcription(db, project.id)
     _require_no_active_clip_proposal(db, project.id)
+    _require_no_active_render(db, project.id)
     job = Job(
         project_id=project.id,
         media_asset_id=media_asset_id,
@@ -288,6 +295,7 @@ def apply_job_event(
         record_ingestion_outcome(db, job)
         record_transcription_outcome(db, job, open_object_storage)
         record_clip_proposal_outcome(db, job, open_object_storage)
+        record_clip_render_outcome(db, job, open_object_storage)
     elif result.outcome == ApplyOutcome.REJECTED:
         logger.warning(LOG_JOB_EVENT_REJECTED, event.job_id, result.reason)
     db.commit()
@@ -332,6 +340,18 @@ def _require_no_active_clip_proposal(db: Session, project_id: uuid.UUID) -> None
         raise ClipProposalAlreadyRunningError(ERROR_INGESTION_DURING_CLIP_PROPOSAL.format(project_id=project_id))
 
 
+def _require_no_active_render(db: Session, project_id: uuid.UUID) -> None:
+    """A render reads the video a new ingestion would delete."""
+    active = select(Job.id).where(
+        Job.project_id == project_id,
+        Job.job_type == JobTypeEnum.CLIP_RENDER,
+        Job.status.in_(JOB_ACTIVE_STATUSES),
+    )
+    if db.scalar(active.limit(1)) is not None:
+        db.rollback()
+        raise ClipRenderAlreadyRunningError(ERROR_INGESTION_DURING_RENDER.format(project_id=project_id))
+
+
 def _has_stalled(job: Job) -> bool:
     settings = get_settings()
     if job.status != JobStatusEnum.PROCESSING:
@@ -354,6 +374,7 @@ def _change_status(
     record_ingestion_outcome(db, job)
     record_transcription_outcome(db, job)
     record_clip_proposal_outcome(db, job)
+    record_clip_render_outcome(db, job)
     db.commit()
     return job
 

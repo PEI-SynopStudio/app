@@ -929,6 +929,10 @@ class AuditAction(str, Enum):
     CLIP_CREATED = "clip.created"
     CLIP_UPDATED = "clip.updated"
     CLIP_DELETED = "clip.deleted"
+    CLIP_RENDER_REQUESTED = "clip_render.requested"
+    CLIP_RENDER_COMPLETED = "clip_render.completed"
+    CLIP_RENDER_FAILED = "clip_render.failed"
+    CLIP_RENDER_DISCARDED = "clip_render.discarded"
 
 
 # Project fields copied to the audit log, which outlives the project (MS3 §1.4.3).
@@ -1286,6 +1290,22 @@ LOG_CLIP_RENDER_COMPLETED = "Render job %s: parts=%d, seconds=%.3f, files=%d"
 LOG_RENDER_DISCARD_FAILED = "Could not remove the stored files of render job %s"
 TABLE_CLIP_RENDERS = "clip_renders"
 FK_CLIP_ID = f"{TABLE_CLIPS}.id"
+# Silence kept around each part: at most this much, and at most this share of the pause to the next word
+# left out, so no sound of it is heard; the audio fades happen inside it.
+RENDER_PADDING_SECONDS = 0.1
+RENDER_PADDING_PAUSE_SHARE = 0.5
+RENDER_MIN_PADDING_SECONDS = 0.0
+ERROR_CLIP_NOT_APPROVED = "Clip {clip_id} is not approved; only approved clips are rendered."
+ERROR_CLIP_RENDER_ALREADY_RUNNING = "Clip {clip_id} is already being rendered."
+ERROR_INGESTION_DURING_RENDER = (
+    "The video of project {project_id} cannot be replaced while its clips are being rendered."
+)
+AUDIT_DETAIL_INTERVALS = "intervals"
+AUDIT_DETAIL_PARTS = "parts"
+AUDIT_DETAIL_KEYS = "keys"
+# Field of a stored RenderedFile that holds its object storage key.
+RENDER_FILE_KEY_FIELD = "key"
+AUDIT_CLIP_RENDER_COMPLETED_FIELDS = {"files", "parts"}
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:
