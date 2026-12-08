@@ -1272,6 +1272,18 @@ RENDER_SINK_FILTER = "buffersink"
 ERROR_RENDER_FAILED = "Failed to render the clip: {details}"
 ERROR_RENDER_PART_OUTSIDE_SOURCE = "Render part starts at {start:.3f} s, after the end of the source ({end:.3f} s)."
 ERROR_RENDER_NO_VIDEO_FRAMES = "The source has no video frames for the render part that starts at {start:.3f} s."
+RENDERS_DIR = "renders"
+# The original is copied into the job's scratch directory under this name, with its own extension.
+RENDER_SOURCE_FILE = "source"
+RENDER_FILE_NAMES = {AspectRatioEnum.LANDSCAPE: "landscape.mp4", AspectRatioEnum.PORTRAIT: "portrait.mp4"}
+# Fixed output sizes (width, height), in the order the formats are listed in the job output.
+RENDER_SIZES = {AspectRatioEnum.LANDSCAPE: (1920, 1080), AspectRatioEnum.PORTRAIT: (1080, 1920)}
+ERROR_RENDER_SOURCE_KEY_MISSING = "The job has no source video to cut."
+ERROR_CLIP_RENDER_INTERNAL = "Unexpected error while rendering the clip; see the worker logs."
+LOG_CLIP_RENDER_FAILED = "Render failed for project %s"
+LOG_CLIP_RENDER_CANCELLED = "Render job %s cancelled; its files were removed"
+LOG_CLIP_RENDER_COMPLETED = "Render job %s: parts=%d, seconds=%.3f, files=%d"
+LOG_RENDER_DISCARD_FAILED = "Could not remove the stored files of render job %s"
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:
