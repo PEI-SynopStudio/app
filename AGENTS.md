@@ -101,6 +101,7 @@ Backend tests run with pytest in a local venv (from `backend/`); pytest stays ou
 - `tests/test_llm_real.py` (marker `llm`) runs against a real model only when `TEST_LLM_PROFILE` is set, never in CI; see the README section "LLM (Ollama)" for the command.
 - `tests/test_clip_topics_real.py` (marker `llm`, same conditions) runs `segment_topics` with the real model on `data/clips/short_transcript.json`, plus the file in `TEST_LLM_TRANSCRIPT` when set, and prints the topics. Run it on the VM with `TEST_LLM_PROFILE=ollama-qwen` and `LLM_LOG_CONTENT=true` whenever the topic prompt changes; the log holds transcript text and is never committed.
 - `tests/test_clip_candidates_real.py` (marker `llm`, same conditions) runs topics, candidates and validation with the real model and prints the clips and the discarded candidates; `TEST_LLM_CLIP_TOPIC` sets the requested subject. Run it on the VM whenever the candidate prompt changes; the log holds transcript text and is never committed.
+- `tests/test_clip_rating_real.py` (marker `llm`, same conditions) runs topics, candidates, validation, rating and ranking with the real model and prints each clip's score and ratings; `TEST_LLM_CLIP_TOPIC` sets the requested subject. Run it on the VM whenever the rating prompt changes; the log holds transcript text and is never committed.
 
 Frontend (in `frontend/`):
 - `npm run dev` — Vite dev server
