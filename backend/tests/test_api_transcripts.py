@@ -4,9 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.core.config import TRANSCRIPT_WORD_MAX_LENGTH, AuditAction, JobErrorCodeEnum
+from app.core.config import PROJECT_AUTHOR_MAX_LENGTH, TRANSCRIPT_WORD_MAX_LENGTH, AuditAction, JobErrorCodeEnum
 from app.core.exceptions import JobDispatchError
-from app.database.models import AuditLog, Project
+from app.database.models import AuditLog, Project, TranscriptSpeaker
 from app.main import app
 from app.schemas.job import TranscriptionParams
 from app.services.auth.auth import actor_hash
@@ -40,6 +40,18 @@ def corrections(db, project_id):
         AuditLog.project_id == uuid.UUID(project_id), AuditLog.action == AuditAction.TRANSCRIPT_WORD_CORRECTED
     )
     return list(db.scalars(query))
+
+
+def speaker_url(project_id, label):
+    return f"/projects/{project_id}/transcript/speakers/{label}"
+
+
+def renames(db, project_id):
+    """The speaker renames recorded in the audit log for one project, oldest first."""
+    query = select(AuditLog).where(
+        AuditLog.project_id == uuid.UUID(project_id), AuditLog.action == AuditAction.TRANSCRIPT_SPEAKER_RENAMED
+    )
+    return list(db.scalars(query.order_by(AuditLog.created_at)))
 
 
 @pytest.fixture
@@ -255,7 +267,9 @@ def test_the_transcript_needs_a_signed_in_user(client, stored, db):
     assert client.get(f"/projects/{stored}/transcript").status_code == 401
     assert client.post(f"/projects/{stored}/transcription").status_code == 401
     assert client.patch(word_url(stored, 0), json={"text": "Olá"}).status_code == 401
+    assert client.patch(speaker_url(stored, "SPEAKER_01"), json={"name": "Ana"}).status_code == 401
     assert corrections(db, stored) == []
+    assert renames(db, stored) == []
 
 
 def test_another_users_project_is_not_found(client, db, session_factory, stored):
@@ -352,3 +366,118 @@ def test_a_correction_needs_a_transcript(client, db, user):
 
     assert response.status_code == 404
     assert "no transcript yet" in response.json()["detail"]
+
+
+def test_renaming_a_speaker_changes_only_its_name(client, diarized):
+    before = client.get(f"/projects/{diarized}/transcript").json()
+
+    response = client.patch(speaker_url(diarized, "SPEAKER_02"), json={"name": " Ana Silva "})
+
+    assert response.status_code == 200
+    assert response.json() == {"label": "SPEAKER_02", "name": "Ana Silva", "position": 1, "word_count": 1}
+    after = client.get(f"/projects/{diarized}/transcript").json()
+    assert after["speakers"] == [before["speakers"][0], response.json()]
+    assert (after["segments"], after["sentences"]) == (before["segments"], before["sentences"])
+
+
+def test_a_rename_is_recorded_with_the_old_and_the_new_name(client, diarized, db, user):
+    transcript_id = client.get(f"/projects/{diarized}/transcript").json()["id"]
+
+    client.patch(speaker_url(diarized, "SPEAKER_01"), json={"name": "Ana"})
+    client.patch(speaker_url(diarized, "SPEAKER_01"), json={"name": "Ana Silva"})
+
+    entries = renames(db, diarized)
+    assert [entry.details for entry in entries] == [
+        {"transcript_id": transcript_id, "speaker_label": "SPEAKER_01", "old_name": None, "new_name": "Ana"},
+        {"transcript_id": transcript_id, "speaker_label": "SPEAKER_01", "old_name": "Ana", "new_name": "Ana Silva"},
+    ]
+    assert {entry.actor_hash for entry in entries} == {actor_hash(user.id)}
+
+
+def test_the_same_name_again_records_nothing(client, diarized, db):
+    client.patch(speaker_url(diarized, "SPEAKER_01"), json={"name": "Ana"})
+
+    response = client.patch(speaker_url(diarized, "SPEAKER_01"), json={"name": "Ana"})
+
+    assert (response.status_code, response.json()["name"]) == (200, "Ana")
+    assert len(renames(db, diarized)) == 1
+
+
+@pytest.mark.parametrize("name", ["Ana", " ana "])
+def test_a_name_used_by_another_speaker_is_conflict(client, diarized, db, name):
+    client.patch(speaker_url(diarized, "SPEAKER_01"), json={"name": "Ana"})
+
+    response = client.patch(speaker_url(diarized, "SPEAKER_02"), json={"name": name})
+
+    assert response.status_code == 409
+    assert "SPEAKER_01" in response.json()["detail"]
+    speakers = client.get(f"/projects/{diarized}/transcript").json()["speakers"]
+    assert [speaker["name"] for speaker in speakers] == ["Ana", None]
+    assert len(renames(db, diarized)) == 1
+
+
+def test_numbered_names_tell_two_speakers_apart(client, diarized):
+    for label, name in (("SPEAKER_01", "Ana Silva"), ("SPEAKER_02", "Ana Silva (2)")):
+        assert client.patch(speaker_url(diarized, label), json={"name": name}).status_code == 200
+
+    speakers = client.get(f"/projects/{diarized}/transcript").json()["speakers"]
+    assert [speaker["name"] for speaker in speakers] == ["Ana Silva", "Ana Silva (2)"]
+
+
+def test_a_speaker_can_change_the_case_of_its_own_name(client, diarized, db):
+    client.patch(speaker_url(diarized, "SPEAKER_01"), json={"name": "ana"})
+
+    response = client.patch(speaker_url(diarized, "SPEAKER_01"), json={"name": "Ana"})
+
+    assert (response.status_code, response.json()["name"]) == (200, "Ana")
+    assert len(renames(db, diarized)) == 2
+
+
+@pytest.mark.parametrize("label", ["speaker_01", "SPEAKER_1", "Ana"])
+def test_a_label_outside_the_pattern_is_rejected(client, diarized, label):
+    assert client.patch(speaker_url(diarized, label), json={"name": "Ana"}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"name": ""},
+        {"name": "   "},
+        {"name": None},
+        {"name": "x" * (PROJECT_AUTHOR_MAX_LENGTH + 1)},
+        {"name": "Ana", "label": "SPEAKER_02"},
+    ],
+)
+def test_invalid_renames_are_rejected(client, diarized, db, body):
+    assert client.patch(speaker_url(diarized, "SPEAKER_01"), json=body).status_code == 422
+    assert renames(db, diarized) == []
+
+
+def test_an_unknown_speaker_is_not_found(client, diarized):
+    response = client.patch(speaker_url(diarized, "SPEAKER_09"), json={"name": "Ana"})
+
+    assert response.status_code == 404
+    assert "no speaker SPEAKER_09" in response.json()["detail"]
+
+
+def test_a_transcript_without_diarization_has_no_speaker_to_rename(client, stored):
+    assert client.patch(speaker_url(stored, "SPEAKER_01"), json={"name": "Ana"}).status_code == 404
+
+
+def test_a_rename_needs_a_transcript(client, db, user):
+    project_id = own(db, make_project(db), user)
+
+    response = client.patch(speaker_url(project_id, "SPEAKER_01"), json={"name": "Ana"})
+
+    assert response.status_code == 404
+    assert "no transcript yet" in response.json()["detail"]
+
+
+def test_the_speakers_of_another_users_project_cannot_be_renamed(client, db, session_factory, diarized):
+    other = add_user(session_factory, subject="subject-2", email="other@example.com", name="Other")
+    own(db, diarized, other)
+
+    assert client.patch(speaker_url(diarized, "SPEAKER_01"), json={"name": "Ana"}).status_code == 404
+    assert db.scalars(select(TranscriptSpeaker.name)).all() == [None, None]
+    assert renames(db, diarized) == []
