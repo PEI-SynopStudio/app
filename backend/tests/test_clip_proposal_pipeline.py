@@ -13,11 +13,13 @@ from app.core.config import (
     LLM_MAX_ATTEMPTS,
     LLM_UNAVAILABLE_RETRIES,
     PROMPT_CLIP_CANDIDATES,
+    PROMPT_CLIP_RATING,
     PROMPT_TOPIC_SEGMENTATION,
     AuditAction,
     JobErrorCodeEnum,
     JobStatusEnum,
     JobStepProcessingEnum,
+    get_settings,
 )
 from app.database.models import AuditLog
 from app.schemas.clips import ClipOptions, ClipProposalDocument
@@ -280,3 +282,31 @@ def test_requested_clips_are_proposed_end_to_end(client, lecture, dispatcher, st
     ) == (1, 1, 3, 1)
     proposed = [entry.details for entry in entries if entry.action == AuditAction.CLIP_PROPOSED]
     assert all(details["rationale"] == "Argumento completo." and details["ai_generated"] for details in proposed)
+
+
+@pytest.fixture
+def ranking_on(monkeypatch):
+    monkeypatch.setenv("CLIP_RANKING_ENABLED", "true")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+def test_ranking_rates_the_clips_and_orders_them_by_score(storage, object_storage, project_id, ranking_on):
+    ratings = json.dumps({"ratings": [
+        {"clip": number, "scores": {criterion: rating for criterion in ("completeness", "rigour", "standalone", "topic_match")}}
+        for number, rating in enumerate((2, 5, 4))
+    ]})
+    llm_provider = FakeLLMProvider({
+        PROMPT_TOPIC_SEGMENTATION: [TOPICS], PROMPT_CLIP_CANDIDATES: list(CANDIDATES), PROMPT_CLIP_RATING: [ratings],
+    })
+
+    final, events = run(storage, object_storage, llm_provider, request(project_id))
+
+    assert final.status == JobStatusEnum.COMPLETED, final.error_message
+    steps = [event.step for event in events[:-1] if event.step_progress == 0]
+    assert steps == STEPS[:4] + [JobStepProcessingEnum.RANKING_CLIPS] + STEPS[4:]
+    document = stored_document(object_storage, project_id, final)
+    assert [clip.intervals[0].first_sentence for clip in document.clips] == [15, 33, 3]
+    assert [clip.score for clip in document.clips] == [1.0, 0.75, 0.25]
+    assert (final.output["llm_call_count"], PROMPT_CLIP_RATING in final.output["prompt_versions"]) == (5, True)

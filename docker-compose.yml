@@ -146,7 +146,7 @@ services:
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_LOG_CONTENT: ${LLM_LOG_CONTENT:-false}
-      CLIP_RANKING_ENABLED: ${CLIP_RANKING_ENABLED:-false}
+      CLIP_RANKING_ENABLED: ${CLIP_RANKING_ENABLED:-true}
     extra_hosts:
       - host.docker.internal:host-gateway
     volumes:
