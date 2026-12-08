@@ -1,4 +1,5 @@
 import os
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import BinaryIO, List, Optional
@@ -11,10 +12,12 @@ from app.core.config import (
     AUDIT_DETAIL_FILE_NAME,
     AUDIT_DETAIL_SIZE_BYTES,
     CONTENT_TYPE_MAX_LENGTH,
+    CONTROL_CHARACTER_CATEGORY,
     DOCUMENT_KEY_FORMAT,
     ERROR_DOCUMENT_LIMIT,
     ERROR_DOCUMENT_NAME,
     ERROR_DOCUMENT_NOT_FOUND,
+    ERROR_FILE_NAME_CONTROL_CHARACTERS,
     ERROR_INVALID_DOCUMENT_ID,
     ERROR_UNSUPPORTED_EXTENSION,
     ERROR_UPLOAD_EMPTY,
@@ -117,6 +120,8 @@ def _check_file_name(file_name: Optional[str], allowed: tuple) -> str:
     """Return the lower-case extension, or raise ValueError; the name itself is never used as a storage key."""
     if not file_name or len(file_name) > FILE_NAME_MAX_LENGTH:
         raise ValueError(ERROR_DOCUMENT_NAME.format(minimum=FILE_NAME_MIN_LENGTH, maximum=FILE_NAME_MAX_LENGTH))
+    if any(unicodedata.category(character) == CONTROL_CHARACTER_CATEGORY for character in file_name):
+        raise ValueError(ERROR_FILE_NAME_CONTROL_CHARACTERS)
     extension = Path(file_name).suffix.lower().lstrip(EXTENSION_SEPARATOR)
     if extension not in allowed:
         raise ValueError(ERROR_UNSUPPORTED_EXTENSION.format(extension=extension, allowed=LIST_SEPARATOR.join(allowed)))

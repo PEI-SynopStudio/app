@@ -212,6 +212,7 @@ ASGI_WEBSOCKET_DISCONNECT = "websocket.disconnect"
 PROGRESS_QUEUE_SIZE = 1
 FILE_NAME_MIN_LENGTH = 1
 FILE_NAME_MAX_LENGTH = 255
+CONTROL_CHARACTER_CATEGORY = "Cc"  # Unicode category of NUL, line breaks, tabs and terminal escapes
 CONTENT_TYPE_MAX_LENGTH = 100
 
 
@@ -309,6 +310,7 @@ ALLOWED_UPLOAD_MIME_TYPES = (
 ERROR_UNSUPPORTED_EXTENSION = "File rejected: extension {extension!r} is not supported (allowed: {allowed})."
 ERROR_UNSUPPORTED_MIME_TYPE = "File rejected: MIME type {content_type!r} is not a supported video type."
 ERROR_UPLOAD_EMPTY = "File rejected: the file is empty."
+ERROR_FILE_NAME_CONTROL_CHARACTERS = "File rejected: the file name must not contain control characters."
 ERROR_UPLOAD_TOO_LARGE = "File rejected: {size} bytes exceeds the upload limit of {limit} bytes."
 ERROR_INVALID_UPLOAD_ID = "Invalid upload ID: {upload_id!r}"
 ERROR_UPLOAD_NOT_FOUND = "Upload not found: {upload_id}"

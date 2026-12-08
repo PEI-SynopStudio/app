@@ -4,7 +4,13 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.core.config import AuditAction, JobErrorCodeEnum, MediaAssetStatus, get_settings
+from app.core.config import (
+    ERROR_FILE_NAME_CONTROL_CHARACTERS,
+    AuditAction,
+    JobErrorCodeEnum,
+    MediaAssetStatus,
+    get_settings,
+)
 from app.database.base import utc_now
 from app.database.models import AuditLog, Job, MediaAsset, UploadSession
 from app.main import app
@@ -333,3 +339,56 @@ def test_complete_leaves_the_assembly_to_the_job(live, object_storage, db, monke
     assert len(object_storage.open_uploads) == 1
     assert client.get(f"/projects/{project_id}/uploads/{upload_id}").status_code == 404
     assert db.scalar(select(MediaAsset)).status == MediaAssetStatus.PROCESSING
+
+
+# Names that try to escape the project folder or pass for HTML or a device: kept as text, never used as a key.
+STORED_FILE_NAMES = {
+    "parent-folders": "../../etc/passwd.mp4",
+    "windows-path": "..\\..\\Windows\\System32\\talk.mp4",
+    "absolute-path": "/etc/cron.d/talk.mp4",
+    "html": "<script>alert(1)</script>.mp4",
+    "windows-device": "CON.mp4",
+}
+# Names with control characters, which can cut the name short or fake lines in logs: refused at once.
+REFUSED_FILE_NAMES = {
+    "nul-byte": "talk\x00.mp4",
+    "terminal-escape": "\x1b[31mtalk.mp4",
+}
+
+
+@pytest.mark.parametrize("file_name", STORED_FILE_NAMES.values(), ids=STORED_FILE_NAMES.keys())
+def test_a_malicious_file_name_never_reaches_a_storage_key(live, object_storage, file_name):
+    # T4.29: the video is stored under the upload's own ID; the name is only kept as text.
+    client, _, _ = live
+
+    response = start(client, new_project(client), file_name=file_name)
+
+    assert response.status_code == 201
+    upload_id = response.json()["upload_id"]
+    assert [key for _, key, _ in object_storage.open_uploads] == [f"source/{upload_id}.mp4"]
+
+
+@pytest.mark.parametrize("file_name", REFUSED_FILE_NAMES.values(), ids=REFUSED_FILE_NAMES.keys())
+def test_a_file_name_with_control_characters_is_refused(live, object_storage, db, file_name):
+    client, _, _ = live
+
+    response = start(client, new_project(client), file_name=file_name)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == ERROR_FILE_NAME_CONTROL_CHARACTERS
+    assert object_storage.open_uploads == {}
+    assert db.scalar(select(MediaAsset)) is None
+
+
+def test_a_cut_off_video_fails_inspection(live, make_sample):
+    # T4.29: a real video cut in half has no index left, so the job fails instead of ingesting part of it.
+    client, dispatcher, _ = live
+    project_id = new_project(client)
+    data = make_sample(tone=True).read_bytes()
+    upload_id = upload_all(client, project_id, data[: len(data) // 2])
+
+    client.post(f"/projects/{project_id}/uploads/{upload_id}/complete")
+    dispatcher.join(JOIN_TIMEOUT_SECONDS)
+
+    job = client.get(f"/projects/{project_id}/ingestion").json()["job"]
+    assert (job["status"], job["error_code"]) == ("failed", JobErrorCodeEnum.CORRUPTED_MEDIA)

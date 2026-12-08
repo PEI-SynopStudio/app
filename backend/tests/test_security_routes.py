@@ -1,7 +1,5 @@
-"""T4.29: every API route needs a session, and another user's project answers like a missing one (MS3 §1.1.6).
-
-The routes are read from the app itself, so a route added later is checked without changing this file.
-"""
+# T4.29: every API route needs a session, and another user's project answers like a missing one (MS3 §1.1.6).
+# The routes are read from the app itself, so a route added later is checked without changing this file.
 import importlib
 import pkgutil
 import re
@@ -47,8 +45,8 @@ CHECKED_WEBSOCKETS = {PROJECTS_ROUTE_PREFIX + PROGRESS_WS_ROUTE}
 
 
 
+# The app's own routes plus those of every router in app/api (app.routes only lists included routers wrapped).
 def all_routes():
-    """The app's own routes plus those of every router in app/api (app.routes only lists included routers wrapped)."""
     routes = list(app.routes)
     for module in pkgutil.iter_modules(api_package.__path__):
         router = getattr(importlib.import_module(f"{api_package.__name__}.{module.name}"), "router", None)
@@ -69,8 +67,8 @@ def route_id(route):
     return " ".join(route)
 
 
+# The path with every parameter set: the given project, chunk 0, and new UUIDs for everything else.
 def fill(path, project_id):
-    """The path with every parameter set: the given project, chunk 0, and new UUIDs for everything else."""
 
     def value(match):
         name = match.group(1)
@@ -83,9 +81,9 @@ def fill(path, project_id):
     return PATH_PARAMETER.sub(value, path)
 
 
+# A browser with no session; storage and queue are stand-ins, and no request may get as far as using them.
 @pytest.fixture
 def client(db_override, identity_provider, tmp_path):
-    """A browser with no session; storage and queue are stand-ins, and no request may get as far as using them."""
     app.dependency_overrides[get_storage] = lambda: LocalStorage(tmp_path / "media")
     app.dependency_overrides[get_object_storage] = InMemoryObjectStorage
     app.dependency_overrides[get_dispatcher] = lambda: None
@@ -122,15 +120,15 @@ def test_another_users_project_answers_like_a_missing_one(client, session_factor
     assert response.json()["detail"] == ERROR_PROJECT_NOT_FOUND.format(project_id=project_id)
 
 
+# A renamed route must not leave its old exemption behind.
 def test_the_public_list_names_only_existing_routes():
-    """A renamed route must not leave its old exemption behind."""
     assert set(PUBLIC_ROUTES) <= set(ROUTES)
     assert len(ROUTES) > len(PUBLIC_ROUTES)
     assert PROJECT_ROUTES
 
 
+# A router added outside app/api would be missing from ROUTES; the OpenAPI schema still lists it.
 def test_every_documented_route_is_checked():
-    """A router added outside app/api would be missing from ROUTES; the OpenAPI schema still lists it."""
     assert set(app.openapi()["paths"]) <= {path for _, path in ROUTES}
 
 
