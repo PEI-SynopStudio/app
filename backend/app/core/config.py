@@ -1179,6 +1179,13 @@ TOPIC_MIN_SECONDS = 60
 ERROR_TOPICS_NO_SENTENCES = "The transcript has no sentences to split into topics."
 CLIP_MAX_CANDIDATES_PER_TOPIC = 3
 PROMPT_NOT_SET = "not specified"
+CLIP_RATING_BATCH_SIZE = 8
+PROMPT_CLIP_HEADER = "Clip {number} ({duration} s):"
+PROMPT_CLIP_CUT = "\n(the clip skips part of the talk here)\n"
+PROMPT_CLIP_SEPARATOR = "\n\n"
+PROMPT_CRITERIA_SEPARATOR = ", "
+LOG_CLIP_RATING_IGNORED = "Rating for clip %s ignored: the batch has %d clip(s) and each clip is rated once"
+DEFAULT_CLIP_RANKING_ENABLED = "false"
 TABLE_TOPICS = "topics"
 FK_TOPIC_ID = f"{TABLE_TOPICS}.id"
 CLIPS_STATUS_INDEX = "ix_clips_project_id_status"
@@ -1265,6 +1272,7 @@ class Settings:
     login_request_ttl_seconds: int
     reauth_max_age_seconds: int
     llm_log_content: bool
+    clip_ranking_enabled: bool
     llm_config_file: Path
     llm_profile: Optional[str]  # None: default_profile of the file
     llm_base_url: Optional[str]  # None: the profile's value
@@ -1332,6 +1340,8 @@ def get_settings() -> Settings:
         ),
         reauth_max_age_seconds=int(os.environ.get("REAUTH_MAX_AGE_SECONDS", DEFAULT_REAUTH_MAX_AGE_SECONDS)),
         llm_log_content=os.environ.get("LLM_LOG_CONTENT", DEFAULT_LLM_LOG_CONTENT).lower() == ENV_TRUE_VALUE,
+        clip_ranking_enabled=os.environ.get("CLIP_RANKING_ENABLED", DEFAULT_CLIP_RANKING_ENABLED).lower()
+        == ENV_TRUE_VALUE,
         llm_config_file=Path(_optional_env("LLM_CONFIG_FILE") or DEFAULT_LLM_CONFIG_FILE),
         llm_profile=_optional_env("LLM_PROFILE"),
         llm_base_url=_optional_env("LLM_BASE_URL"),

@@ -21,12 +21,14 @@ from app.core.config import (
     JobErrorCodeEnum,
     JobStatusEnum,
     JobStepProcessingEnum,
+    get_settings,
 )
 from app.schemas.clips import ClipCandidate, ClipProposalDocument, ClipProposalOutput, DiscardedCandidate
 from app.schemas.job import JobRequestMessage, JobUpdateEventSchema
 from app.schemas.transcript import TranscriptDocument
 from app.services.clips.candidates import propose_candidates
 from app.services.clips.ranking import rank_clips
+from app.services.clips.rating import rate_clips
 from app.services.clips.sentences import build_sentences
 from app.services.clips.topics import segment_topics
 from app.services.clips.validation import validate_candidates
@@ -50,7 +52,7 @@ def run_clip_proposal(
     request: JobRequestMessage,
     emit: EventEmitter,
 ) -> JobUpdateEventSchema:
-    """Ranking stays off until rate_clips exists: clips keep video order and ranking_clips is not reported."""
+    """With CLIP_RANKING_ENABLED off, clips keep video order and ranking_clips is not reported."""
     project_id = str(request.project_id)
     scratch = (CLIPS_DIR, str(request.job_id))
     options = request.parameters.options
@@ -89,7 +91,11 @@ def run_clip_proposal(
 
         advance(JobStepProcessingEnum.VALIDATING_CLIPS)
         validation = validate_candidates(candidates, sentences, topics, options)
-        ranking = rank_clips(validation.clips, None, options)
+        ratings = None
+        if get_settings().clip_ranking_enabled:
+            advance(JobStepProcessingEnum.RANKING_CLIPS)
+            ratings = rate_clips(llm, validation.clips, sentences, options, document.language)
+        ranking = rank_clips(validation.clips, ratings, options)
 
         advance(JobStepProcessingEnum.PERSISTING_RESULTS)
         proposals = ClipProposalDocument(
