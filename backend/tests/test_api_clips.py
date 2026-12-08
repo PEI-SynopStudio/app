@@ -57,7 +57,7 @@ def test_requesting_clips_queues_a_job_with_a_snapshot_of_the_transcript(client,
     assert request.parameters == ClipProposalParams(transcript_id=transcript.id, options=ClipOptions(**CLIPS_BODY))
     assert request.transcript_key == f"clips/{body['job_id']}/transcript.json"
     snapshot = object_storage.objects[(project_id, request.transcript_key)]
-    assert TranscriptDocument.model_validate_json(snapshot) == document()
+    assert snapshot == document().model_dump_json().encode()
     assert db.get(Job, uuid.UUID(body["job_id"])).media_asset_id == transcript.media_asset_id
 
 
@@ -264,3 +264,19 @@ def test_the_topics_are_listed_in_order(client, proposed):
         "position": 0, "first_sentence": 0, "last_sentence": 1, "start": 1.0, "end": 2.65, "title": "Abertura"
     }
     assert (topic["ai_generated"], topic["llm_provider"], topic["llm_model"]) == (True, "fake", "fake-model")
+
+
+def test_the_snapshot_keeps_the_speakers_of_the_words(client, stored, dispatcher, db):
+    project_id, object_storage = stored
+    words = db.scalars(select(TranscriptWord).order_by(TranscriptWord.position)).all()
+    for word, speaker in zip(words, ("SPEAKER_01", "SPEAKER_01", "SPEAKER_02", None)):
+        word.speaker = speaker
+    db.commit()
+
+    client.post(clips_url(project_id), json=CLIPS_BODY)
+
+    [request] = dispatcher.requests
+    snapshot = TranscriptDocument.model_validate_json(object_storage.objects[(project_id, request.transcript_key)])
+    assert [word.speaker for segment in snapshot.segments for word in segment.words] == [
+        "SPEAKER_01", "SPEAKER_01", "SPEAKER_02", None,
+    ]

@@ -3,13 +3,15 @@ import logging
 import threading
 from typing import Optional
 
-from app.core.config import LOG_FORMAT, JobTypeEnum, get_settings
+from app.core.config import LOG_DIARIZATION_MODEL_UNAVAILABLE, LOG_FORMAT, JobTypeEnum, get_settings
 from app.schemas.job import JobRequestMessage
-from app.services.speech.models import load_aligner, load_whisper
+from app.services.speech.models import load_aligner, load_diarizer, load_whisper
 from app.services.storage.local import LocalStorage, get_storage
 from app.services.storage.object_storage import ObjectStorage, get_object_storage
 from app.services.workflow.transcription_pipeline import SpeechModels, run_transcription
 from app.workers.job_worker import JobWorker
+
+logger = logging.getLogger(__name__)
 
 
 class SpeechWorker(JobWorker):
@@ -31,7 +33,12 @@ def main() -> None:
     settings = get_settings()
     whisper = load_whisper()
     load_aligner(settings.default_language)
-    models = SpeechModels(whisper, load_aligner)
+    if settings.diarization_enabled:
+        try:
+            load_diarizer()
+        except RuntimeError:
+            logger.exception(LOG_DIARIZATION_MODEL_UNAVAILABLE)
+    models = SpeechModels(whisper, load_aligner, load_diarizer if settings.diarization_enabled else None)
     asyncio.run(SpeechWorker(settings.rabbitmq_url, get_storage(), get_object_storage(), models).run())
 
 

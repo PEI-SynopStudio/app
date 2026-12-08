@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.config import (
     AuditAction,
     ClipStatusEnum,
+    DiarizationStatusEnum,
     JobStatusEnum,
     JobTypeEnum,
     LicenseType,
@@ -26,6 +27,7 @@ from app.database.models import (
     Topic,
     Transcript,
     TranscriptSegment,
+    TranscriptSpeaker,
     TranscriptWord,
     UploadSession,
     User,
@@ -429,3 +431,34 @@ def test_deleting_a_project_removes_its_topics_and_clips(db):
     db.commit()
 
     assert (count(db, Topic), count(db, Clip)) == (0, 0)
+
+
+def test_a_new_transcript_is_not_diarized(db):
+    project = saved_project(db)
+    transcript = saved_transcript(db, project)
+    db.expire_all()
+
+    stored = db.get(Transcript, transcript.id)
+    assert (stored.diarization_status, stored.speaker_count, stored.speakers) == (DiarizationStatusEnum.DISABLED, 0, [])
+
+
+def test_a_speaker_label_appears_once_per_transcript(db):
+    transcript = saved_transcript(db, saved_project(db))
+    db.add_all([
+        TranscriptSpeaker(transcript_id=transcript.id, label="SPEAKER_01", position=0, word_count=2),
+        TranscriptSpeaker(transcript_id=transcript.id, label="SPEAKER_01", position=1, word_count=1),
+    ])
+
+    with pytest.raises(IntegrityError):
+        db.commit()
+
+
+def test_deleting_a_transcript_removes_its_speakers(db):
+    transcript = saved_transcript(db, saved_project(db))
+    db.add(TranscriptSpeaker(transcript_id=transcript.id, label="SPEAKER_01", position=0, word_count=2))
+    db.commit()
+
+    db.delete(transcript)
+    db.commit()
+
+    assert count(db, TranscriptSpeaker) == 0

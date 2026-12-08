@@ -14,12 +14,14 @@ from transformers import Wav2Vec2ForCTC, Wav2Vec2Processor
 from app.core.config import (
     ALIGNMENT_MODEL_FILES,
     ALIGNMENT_MODELS,
+    ERROR_DIARIZATION_MODEL_UNAVAILABLE,
     ERROR_NO_ALIGNMENT_MODEL,
     ERROR_SPEECH_MODEL_UNAVAILABLE,
     LANGUAGE_SUBTAG_SEPARATOR,
     LOG_SPEECH_MODEL_LOADED,
     get_settings,
 )
+from app.services.speech.diarization import Diarizer
 
 logger = logging.getLogger(__name__)
 
@@ -83,3 +85,26 @@ def _load_alignment_model(name: str) -> LoadedAligner:
     torch.set_num_threads(settings.speech_cpu_threads)
     logger.info(LOG_SPEECH_MODEL_LOADED, name, path.name)
     return LoadedAligner(name, path.name, model, processor)
+
+
+@lru_cache(maxsize=None)
+def load_diarizer() -> Diarizer:
+    from app.services.speech.pyannote_diarizer import load_pyannote
+
+    settings = get_settings()
+    try:
+        path = Path(
+            snapshot_download(
+                settings.diarization_model,
+                cache_dir=str(settings.speech_models_dir),
+                token=settings.hf_token,
+                local_files_only=settings.hf_token is None,
+            )
+        )
+    except _LOAD_ERRORS as exc:
+        raise RuntimeError(
+            ERROR_DIARIZATION_MODEL_UNAVAILABLE.format(model=settings.diarization_model, details=exc)
+        ) from exc
+    diarizer = load_pyannote(path, settings.diarization_model, settings.whisper_device)
+    logger.info(LOG_SPEECH_MODEL_LOADED, settings.diarization_model, path.name)
+    return diarizer

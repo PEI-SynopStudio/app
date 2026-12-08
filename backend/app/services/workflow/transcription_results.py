@@ -1,4 +1,5 @@
 import tempfile
+from collections import Counter
 import uuid
 from pathlib import Path
 from typing import Callable, Optional
@@ -10,6 +11,8 @@ from app.core.config import (
     AUDIT_DETAIL_JOB_ID,
     AUDIT_TRANSCRIPTION_FIELDS,
     ERROR_TRANSCRIPT_COUNT_MISMATCH,
+    ERROR_TRANSCRIPT_SPEAKER_MISMATCH,
+    FIRST_POSITION,
     JSON_DUMP_MODE,
     TRANSCRIPT_FILE,
     AuditAction,
@@ -17,7 +20,7 @@ from app.core.config import (
     JobTypeEnum,
     ProjectStatus,
 )
-from app.database.models import Job, Project, Transcript, TranscriptSegment, TranscriptWord
+from app.database.models import Job, Project, Transcript, TranscriptSegment, TranscriptSpeaker, TranscriptWord
 from app.schemas.transcript import TranscriptDocument, TranscriptionOutput
 from app.services.audit.audit import record_audit
 from app.services.storage.object_storage import ObjectStorage
@@ -86,6 +89,11 @@ def _build_transcript(job: Job, output: TranscriptionOutput, document: Transcrip
         segment_count=output.segment_count,
         word_count=output.word_count,
         aligned_word_count=output.aligned_word_count,
+        diarization_status=output.diarization_status,
+        diarization_model_name=output.diarization_model_name,
+        diarization_model_revision=output.diarization_model_revision,
+        diarization_key=output.diarization_key,
+        speaker_count=output.speaker_count,
     )
     position = 0
     for index, segment in enumerate(document.segments):
@@ -109,6 +117,7 @@ def _build_transcript(job: Job, output: TranscriptionOutput, document: Transcrip
                 end_seconds=word.end,
                 confidence=word.confidence,
                 aligned=word.aligned,
+                speaker=word.speaker,
             ))
             position += 1
         transcript.segments.append(stored)
@@ -118,4 +127,17 @@ def _build_transcript(job: Job, output: TranscriptionOutput, document: Transcrip
                 segments=len(document.segments), words=position, expected_segments=output.segment_count, expected_words=output.word_count
             )
         )
+    labels = [word.speaker for segment in document.segments for word in segment.words if word.speaker is not None]
+    counts = Counter(labels)
+    if (len(counts), len(labels)) != (output.speaker_count, output.labelled_word_count):
+        raise ValueError(
+            ERROR_TRANSCRIPT_SPEAKER_MISMATCH.format(
+                speakers=len(counts), words=len(labels),
+                expected_speakers=output.speaker_count, expected_words=output.labelled_word_count,
+            )
+        )
+    transcript.speakers = [
+        TranscriptSpeaker(label=label, position=position, word_count=word_count)
+        for position, (label, word_count) in enumerate(counts.items(), FIRST_POSITION)
+    ]
     return transcript

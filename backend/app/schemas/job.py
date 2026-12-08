@@ -13,6 +13,7 @@ from app.core.config import (
     ERROR_JOB_TIME_ORDER,
     ERROR_RENDER_PARTS_MISMATCH,
     FIRST_JOB_ATTEMPT,
+    FIRST_SPEAKER_NUMBER,
     JOB_STEP_MESSAGES,
     LANGUAGE_CODE_PATTERN,
     PROGRESS_MAX,
@@ -67,6 +68,7 @@ class TranscriptionParams(_StrictModel):
     media_id: UUID
     language: str = Field(default_factory=lambda: get_settings().default_language, pattern=LANGUAGE_CODE_PATTERN)
     acoustic_profile: AcousticProfileEnum | None = None
+    max_speakers: int | None = Field(default=None, ge=FIRST_SPEAKER_NUMBER)
 
 
 class ClipProposalParams(_StrictModel):

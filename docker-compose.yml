@@ -120,6 +120,9 @@ services:
       SPEECH_CPU_THREADS: ${SPEECH_CPU_THREADS:-4}
       SPEECH_MODELS_DIR: ${SPEECH_MODELS_DIR:-/data/models}
       DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-pt}
+      DIARIZATION_ENABLED: ${DIARIZATION_ENABLED:-false}
+      DIARIZATION_MODEL: ${DIARIZATION_MODEL:-pyannote/speaker-diarization-community-1}
+      HF_TOKEN: ${HF_TOKEN:-}
     volumes:
       - ./backend:/app
       - media_data:/data/media
