@@ -1236,6 +1236,42 @@ CLIP_REVIEW_AUDIT_ACTIONS = {
 # --- Clip rendering (T4.21; FR15, FR17) ---
 ERROR_RENDER_PART_ORDER = "Invalid render part: end ({end:.3f} s) must be after start ({start:.3f} s)."
 ERROR_RENDER_PARTS_MISMATCH = "A render needs one part per clip interval, in the same order, each containing its interval."
+# Output files: H.264 + AAC MP4 for social media; centre crop then scale (FR14 reframing is a centre crop in the MVP).
+RENDER_CONTAINER = "mp4"
+RENDER_MUXER_OPTIONS = {"movflags": "+faststart"}
+RENDER_VIDEO_CODEC = "libx264"
+RENDER_PIXEL_FORMAT = "yuv420p"
+RENDER_VIDEO_OPTIONS = {"preset": "veryfast", "crf": "20", "maxrate": "8M", "bufsize": "16M"}
+RENDER_KEYFRAME_INTERVAL_SECONDS = 2
+# The output keeps the source frame rate up to this cap; a source without one gets the default.
+RENDER_MAX_FRAME_RATE = 60
+RENDER_DEFAULT_FRAME_RATE = 30
+RENDER_FRAME_RATE_MAX_DENOMINATOR = 1001
+RENDER_AUDIO_CODEC = "aac"
+RENDER_AUDIO_BITRATE = 192_000
+RENDER_AUDIO_SAMPLE_RATE = 48_000
+RENDER_AUDIO_LAYOUT = "stereo"
+# Audio is cut as planar float samples at the source rate, so the cut needs no resampling.
+RENDER_WORK_AUDIO_FORMAT = "fltp"
+RENDER_WORK_AUDIO_DTYPE = "float32"
+# Fade at both ends of every part, inside its padding: joins without clicks.
+RENDER_AUDIO_FADE_SECONDS = 0.01
+# Seek this far before a part, and further back while a stream still starts after it.
+RENDER_SEEK_MARGIN_SECONDS = 1
+RENDER_SEEK_MARGIN_GROWTH = 2
+# The crop leaves equal margins on both sides.
+RENDER_CENTRE_DIVISOR = 2
+RENDER_CROP_FILTER = "crop"
+RENDER_CROP_ARGS = "{width}:{height}:{x}:{y}"
+RENDER_SCALE_FILTER = "scale"
+RENDER_SCALE_ARGS = "{width}:{height}"
+RENDER_SAR_FILTER = "setsar"
+RENDER_SQUARE_PIXELS = "1"
+RENDER_FORMAT_FILTER = "format"
+RENDER_SINK_FILTER = "buffersink"
+ERROR_RENDER_FAILED = "Failed to render the clip: {details}"
+ERROR_RENDER_PART_OUTSIDE_SOURCE = "Render part starts at {start:.3f} s, after the end of the source ({end:.3f} s)."
+ERROR_RENDER_NO_VIDEO_FRAMES = "The source has no video frames for the render part that starts at {start:.3f} s."
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:
