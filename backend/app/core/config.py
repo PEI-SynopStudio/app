@@ -491,6 +491,11 @@ DEFAULT_DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"
 ERROR_DIARIZATION_MODEL_UNAVAILABLE = "The diarization model {model!r} could not be loaded: {details}"
 ERROR_DIARIZATION_FAILED = "The diarization model could not find the speakers: {details}"
 LOG_DIARIZATION_MODEL_UNAVAILABLE = "Diarization model unavailable at start-up; transcripts are kept without speakers"
+TABLE_TRANSCRIPT_SPEAKERS = "transcript_speakers"
+ERROR_TRANSCRIPT_SPEAKER_MISMATCH = (
+    "The stored transcript has {speakers} speaker(s) on {words} word(s), "
+    "but the worker reported {expected_speakers} and {expected_words}."
+)
 
 
 class DiarizationStatusEnum(str, Enum):
