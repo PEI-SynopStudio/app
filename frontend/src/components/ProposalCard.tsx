@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { Language } from "../data/options";
 import {
@@ -65,6 +65,8 @@ interface ProposalCardProps {
   onPlay: (clip: Clip) => void;
   onViewOriginal: (clip: Clip, interval: ClipInterval) => void;
   onReview: (clip: Clip, status: ClipReview) => void;
+  /** Shown at the end of the card: the video files of an approved clip. Gets the title's id for aria. */
+  renderFooter?: (titleId: string) => ReactNode;
 }
 
 /**
@@ -82,6 +84,7 @@ export function ProposalCard({
   onPlay,
   onViewOriginal,
   onReview,
+  renderFooter,
 }: ProposalCardProps) {
   const titleId = useId();
   const parts = clip.intervals.length;
@@ -206,6 +209,7 @@ export function ProposalCard({
           {error}
         </p>
       )}
+      {renderFooter?.(titleId)}
     </article>
   );
 }
