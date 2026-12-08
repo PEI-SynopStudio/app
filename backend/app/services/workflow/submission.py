@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from app.core.config import (
     CLIP_TRANSCRIPT_FILE,
     CLIPS_DIR,
+    DIARIZATION_EXTRA_SPEAKERS,
+    DIARIZATION_MAX_SPEAKERS,
     DOWNLOAD_FILE,
     ERROR_MEDIA_NOT_READY,
     ERROR_STORAGE_UNAVAILABLE,
@@ -18,11 +20,12 @@ from app.core.config import (
     MediaAssetStatus,
     SourceType,
 )
-from app.database.models import Job, MediaAsset, UploadSession, User
+from app.database.models import Job, MediaAsset, Project, UploadSession, User
 from app.schemas.clips import ClipOptions
 from app.schemas.job import ClipProposalParams, IngestionParams, JobRequestMessage, TranscriptionParams
 from app.schemas.timecode import parse_time
-from app.schemas.transcript import TranscriptDocument, TranscriptResponse
+from app.schemas.transcript import TranscriptDocument
+from app.schemas.transcript_api import TranscriptResponse
 from app.services.projects.projects import require_ingestion_allowed
 from app.services.storage.local import LocalStorage
 from app.services.storage.object_storage import ObjectStorage, ObjectStorageError
@@ -113,7 +116,7 @@ def submit_transcription(
 ) -> Job:
     if asset.audio_track is None:
         raise MediaNotReadyError(ERROR_MEDIA_NOT_READY.format(project_id=asset.project_id))
-    params = TranscriptionParams(media_id=asset.id)
+    params = TranscriptionParams(media_id=asset.id, max_speakers=_speaker_limit(asset.project))
     job = create_transcription_job(db, str(asset.project_id), params, asset.id, actor=actor)
     request = JobRequestMessage(
         job_id=job.id,
@@ -184,3 +187,7 @@ def _asset_keys(asset: MediaAsset) -> List[str]:
 
 def _seconds(timecode: Optional[str]) -> Optional[float]:
     return float(parse_time(timecode)) if timecode is not None else None
+
+
+def _speaker_limit(project: Project) -> int:
+    return min(len(project.speakers) + DIARIZATION_EXTRA_SPEAKERS, DIARIZATION_MAX_SPEAKERS)

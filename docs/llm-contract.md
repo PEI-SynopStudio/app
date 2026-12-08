@@ -123,7 +123,7 @@ A sentence ends after a word when the first of these holds:
 1. The word ends with a character in `SENTENCE_END_CHARACTERS` (`.`, `?`, `!`, `…`), and the word, lowercased, is not in `SENTENCE_ABBREVIATIONS` (for example `sr.`, `sra.`, `dr.`, `dra.`, `prof.`, `profª.`, `p.ex.`).
 2. The pause before the next word is at least `SENTENCE_MAX_PAUSE_SECONDS` (2.0 s).
 3. The sentence has reached `SENTENCE_MAX_WORDS` (60) words or `SENTENCE_MAX_SECONDS` (20 s). This keeps unpunctuated speech from becoming one huge sentence that no clip duration can hold.
-4. The next word has a different speaker (only after diarization, T4.8).
+4. The next word has a different speaker, and both words have one (after diarization, T4.8). A word without speaker never ends a sentence.
 
 The last word of the transcript always ends a sentence. Sentences are numbered from 0 in order.
 
@@ -133,7 +133,7 @@ The last word of the transcript always ends a sentence. Sentences are numbered f
 | `first_word`, `last_word` | positions of the first and last word (inclusive) |
 | `start` | `start` of the first word |
 | `end` | `end` of the last word |
-| `speaker` | speaker label of the words, or `null` until diarization exists |
+| `speaker` | label of the first word of the sentence that has one (`SPEAKER_01`, ...), or `null` when none has |
 | `text` | the words' `text` joined by `join_words`: one space between words (faster-whisper words are already stripped), none before a word that starts with a hyphen and a letter, so "motiva", "-nos" give "motiva-nos"; a lone "-" and a negative number keep their space |
 
 Sentences are **not stored**. They are recomputed from the transcript with `build_sentences`, which is deterministic: the same transcript always gives the same sentences. Clips store word positions as well as sentence numbers, so they stay valid if the sentence rules change later.

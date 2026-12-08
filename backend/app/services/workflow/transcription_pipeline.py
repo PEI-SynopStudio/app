@@ -1,20 +1,25 @@
 import logging
 from dataclasses import dataclass
-from pathlib import PurePosixPath
-from typing import Any, Callable, Dict
+from pathlib import Path, PurePosixPath
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from app.core.config import (
     ALIGNMENT_PAD_SECONDS,
     AUDIO_FILE,
+    DIARIZATION_FILE,
+    DIARIZATION_MAX_GAP_SECONDS,
     ERROR_AUDIO_KEY_MISSING,
     ERROR_STORAGE_UNAVAILABLE,
     ERROR_TRANSCRIPTION_INTERNAL,
     JSON_DUMP_MODE,
+    LOG_DIARIZATION_FAILED,
     LOG_TRANSCRIPTION_FAILED,
     PARAMETER_ALIGNMENT_PAD_SECONDS,
     PARAMETER_CUT_PAUSE_SECONDS,
     PARAMETER_CUT_SEARCH_SECONDS,
+    PARAMETER_DIARIZATION_MAX_GAP_SECONDS,
     PARAMETER_MAX_IDENTICAL_SEGMENTS,
+    PARAMETER_MAX_SPEAKERS,
     PARAMETER_WINDOW_SECONDS,
     PROGRESS_MAX,
     PROGRESS_MIN,
@@ -24,18 +29,22 @@ from app.core.config import (
     TRANSCRIPTION_CUT_PAUSE_SECONDS,
     TRANSCRIPTION_CUT_SEARCH_SECONDS,
     TRANSCRIPTION_WINDOW_SECONDS,
+    TRANSCRIPT_TIME_DECIMALS,
     WHISPER_MAX_IDENTICAL_SEGMENTS,
+    DiarizationStatusEnum,
     JobErrorCodeEnum,
     JobStatusEnum,
     JobStepProcessingEnum,
 )
 from app.core.exceptions import MediaRejectedError
 from app.schemas.job import JobRequestMessage, JobUpdateEventSchema
-from app.schemas.transcript import TranscriptDocument, TranscriptionOutput
+from app.schemas.transcript import DiarizationDocument, SpeakerTurn, TranscriptDocument, TranscriptionOutput
 from app.services.speech.alignment import align_segment
 from app.services.speech.assembly import build_document, build_segment
 from app.services.speech.audio import audio_duration_seconds, iter_audio_windows
+from app.services.speech.diarization import Diarizer
 from app.services.speech.models import LoadedAligner, LoadedWhisper
+from app.services.speech.speakers import assign_speakers, normalize_labels
 from app.services.speech.transcription import transcribe_window, whisper_parameters
 from app.services.storage.local import LocalStorage
 from app.services.storage.object_storage import ObjectStorage, ObjectStorageError
@@ -50,6 +59,7 @@ class SpeechModels:
 
     whisper: LoadedWhisper
     aligner: Callable[[str], LoadedAligner]
+    diarizer: Optional[Callable[[], Diarizer]] = None
 
 
 def run_transcription(
@@ -93,13 +103,22 @@ def run_transcription(
                 segments.append(build_segment(segment, align_segment(aligner, window.samples, segment), offset))
                 report(PROGRESS_MAX * (window.start_seconds + segment.end) / duration)
         document = build_document(language, segments)
+        status, diarization = _diarize(models, wav_path, request, advance)
+        if diarization is not None:
+            document = assign_speakers(document, diarization.turns)
 
         advance(JobStepProcessingEnum.PERSISTING_RESULTS)
         key = PurePosixPath(TRANSCRIPT_DIR, TRANSCRIPT_FILE).as_posix()
         document_path = storage.path(project_id, *scratch, TRANSCRIPT_FILE)
         document_path.write_text(document.model_dump_json())
         object_storage.put_file(project_id, key, document_path)
-        output = _build_output(models, aligner, request, document, key)
+        diarization_key = None
+        if diarization is not None:
+            diarization_key = PurePosixPath(TRANSCRIPT_DIR, DIARIZATION_FILE).as_posix()
+            diarization_path = storage.path(project_id, *scratch, DIARIZATION_FILE)
+            diarization_path.write_text(diarization.model_dump_json())
+            object_storage.put_file(project_id, diarization_key, diarization_path)
+        output = _build_output(models, aligner, request, document, key, status, diarization, diarization_key)
 
         advance(JobStepProcessingEnum.CLEANING_UP)
     except MediaRejectedError as exc:
@@ -131,10 +150,56 @@ def transcription_parameters() -> Dict[str, Any]:
     }
 
 
+def _diarize(
+    models: SpeechModels,
+    wav_path: Path,
+    request: JobRequestMessage,
+    advance: Callable[[JobStepProcessingEnum], ProgressCallback],
+) -> Tuple[DiarizationStatusEnum, Optional[DiarizationDocument]]:
+    if models.diarizer is None:
+        return DiarizationStatusEnum.DISABLED, None
+    report = advance(JobStepProcessingEnum.DIARIZING)
+    try:
+        diarizer = models.diarizer()
+        turns = diarizer.diarize(wav_path, request.parameters.max_speakers, report)
+    except RuntimeError:
+        logger.exception(LOG_DIARIZATION_FAILED, request.project_id)
+        return DiarizationStatusEnum.FAILED, None
+    shifted = [_in_recording(turn, request.time_offset_seconds) for turn in turns]
+    return DiarizationStatusEnum.DONE, DiarizationDocument(
+        model_name=diarizer.name, model_revision=diarizer.revision, turns=normalize_labels(shifted)
+    )
+
+
+def _in_recording(turn: SpeakerTurn, offset_seconds: float) -> SpeakerTurn:
+    return turn.model_copy(update={
+        "start": round(offset_seconds + turn.start, TRANSCRIPT_TIME_DECIMALS),
+        "end": round(offset_seconds + turn.end, TRANSCRIPT_TIME_DECIMALS),
+    })
+
+
+def _parameters(models: SpeechModels, request: JobRequestMessage) -> Dict[str, Any]:
+    if models.diarizer is None:
+        return transcription_parameters()
+    return {
+        **transcription_parameters(),
+        PARAMETER_DIARIZATION_MAX_GAP_SECONDS: DIARIZATION_MAX_GAP_SECONDS,
+        PARAMETER_MAX_SPEAKERS: request.parameters.max_speakers,
+    }
+
+
 def _build_output(
-    models: SpeechModels, aligner: LoadedAligner, request: JobRequestMessage, document: TranscriptDocument, key: str
+    models: SpeechModels,
+    aligner: LoadedAligner,
+    request: JobRequestMessage,
+    document: TranscriptDocument,
+    key: str,
+    status: DiarizationStatusEnum,
+    diarization: Optional[DiarizationDocument],
+    diarization_key: Optional[str],
 ) -> TranscriptionOutput:
     words = [word for segment in document.segments for word in segment.words]
+    labels = [word.speaker for word in words if word.speaker is not None]
     return TranscriptionOutput(
         transcript_key=key,
         language=document.language,
@@ -142,9 +207,15 @@ def _build_output(
         model_revision=models.whisper.revision,
         alignment_model_name=aligner.name,
         alignment_model_revision=aligner.revision,
-        parameters=transcription_parameters(),
+        parameters=_parameters(models, request),
         time_offset_seconds=request.time_offset_seconds,
         segment_count=len(document.segments),
         word_count=len(words),
         aligned_word_count=sum(word.aligned for word in words),
+        diarization_status=status,
+        diarization_model_name=diarization.model_name if diarization else None,
+        diarization_model_revision=diarization.model_revision if diarization else None,
+        diarization_key=diarization_key,
+        speaker_count=len(set(labels)),
+        labelled_word_count=len(labels),
     )

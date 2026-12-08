@@ -3,8 +3,15 @@ import uuid
 import pytest
 from sqlalchemy import func, select
 
-from app.core.config import AuditAction, JobErrorCodeEnum, JobStatusEnum, JobStepProcessingEnum, ProjectStatus
-from app.database.models import AuditLog, Project, Transcript, TranscriptSegment, TranscriptWord
+from app.core.config import (
+    AuditAction,
+    DiarizationStatusEnum,
+    JobErrorCodeEnum,
+    JobStatusEnum,
+    JobStepProcessingEnum,
+    ProjectStatus,
+)
+from app.database.models import AuditLog, Project, Transcript, TranscriptSegment, TranscriptSpeaker, TranscriptWord
 from app.schemas import transcript as schema
 from app.schemas.job import JobUpdateEventSchema, TranscriptionParams
 from app.services.workflow.jobs import apply_job_event, create_transcription_job, fail_job, queue_job
@@ -115,6 +122,10 @@ def test_a_completed_transcription_is_audited_with_its_models(db, transcription)
         "alignment_model_name": "wav2vec2-pt",
         "alignment_model_revision": "b" * 40,
         "word_count": 4,
+        "diarization_status": "disabled",
+        "diarization_model_name": None,
+        "diarization_model_revision": None,
+        "speaker_count": 0,
     }
 
 
@@ -157,3 +168,67 @@ def test_a_transcription_failed_by_the_backend_also_marks_the_project(db, transc
     fail_job(db, job, JobErrorCodeEnum.TIMEOUT, "silent worker")
 
     assert db.get(Project, job.project_id).status == ProjectStatus.TRANSCRIPTION_FAILED
+
+
+DIARIZED = dict(
+    diarization_status="done",
+    diarization_model_name="pyannote/speaker-diarization-community-1",
+    diarization_model_revision="c" * 40,
+    diarization_key="transcript/diarization.json",
+    speaker_count=2,
+    labelled_word_count=3,
+)
+
+
+def labelled(*labels):
+    speakers = iter(labels)
+    original = document()
+    return original.model_copy(update={"segments": [
+        segment.model_copy(update={"words": [word.model_copy(update={"speaker": next(speakers)}) for word in segment.words]})
+        for segment in original.segments
+    ]})
+
+
+def test_the_speakers_are_stored_with_the_words(db, transcription):
+    job, object_storage = transcription
+    object_storage.objects[(str(job.project_id), TRANSCRIPT_KEY)] = (
+        labelled("SPEAKER_01", "SPEAKER_01", "SPEAKER_02", None).model_dump_json().encode()
+    )
+
+    apply_job_event(db, completed(job, **DIARIZED), lambda: object_storage)
+
+    transcript = db.scalar(select(Transcript))
+    assert (transcript.diarization_status, transcript.diarization_key, transcript.speaker_count) == (
+        DiarizationStatusEnum.DONE, "transcript/diarization.json", 2
+    )
+    assert (transcript.diarization_model_name, transcript.diarization_model_revision) == (
+        "pyannote/speaker-diarization-community-1", "c" * 40
+    )
+    words = db.scalars(select(TranscriptWord).order_by(TranscriptWord.position)).all()
+    assert [word.speaker for word in words] == ["SPEAKER_01", "SPEAKER_01", "SPEAKER_02", None]
+    assert [(item.label, item.name, item.position, item.word_count) for item in transcript.speakers] == [
+        ("SPEAKER_01", None, 0, 2), ("SPEAKER_02", None, 1, 1),
+    ]
+    entry = db.scalar(select(AuditLog).where(AuditLog.action == AuditAction.TRANSCRIPTION_COMPLETED))
+    assert (entry.details["diarization_status"], entry.details["speaker_count"]) == ("done", 2)
+
+
+def test_speakers_that_do_not_match_the_report_are_refused(db, transcription):
+    job, object_storage = transcription
+
+    with pytest.raises(ValueError, match="worker reported"):
+        apply_job_event(db, completed(job, speaker_count=1, labelled_word_count=1), lambda: object_storage)
+
+    db.rollback()
+    assert (count(db, Transcript), count(db, TranscriptSpeaker)) == (0, 0)
+
+
+def test_a_transcription_without_diarization_has_no_speakers(db, transcription):
+    job, object_storage = transcription
+
+    apply_job_event(db, completed(job), lambda: object_storage)
+
+    transcript = db.scalar(select(Transcript))
+    assert (transcript.diarization_status, transcript.speaker_count, transcript.speakers) == (
+        DiarizationStatusEnum.DISABLED, 0, []
+    )

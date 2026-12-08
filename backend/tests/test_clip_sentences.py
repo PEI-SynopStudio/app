@@ -16,9 +16,12 @@ def document(*segments):
 
 
 def segment(words):
-    items = [TranscriptWord(text=text, start=start, end=end, confidence=0.9, aligned=True) for text, start, end in words]
+    items = [
+        TranscriptWord(text=text, start=start, end=end, confidence=0.9, aligned=True, speaker=next(iter(speaker), None))
+        for text, start, end, *speaker in words
+    ]
     return TranscriptSegment(
-        text=" ".join(text for text, _, _ in words),
+        text=" ".join(item.text for item in items),
         start=items[0].start,
         end=items[-1].end,
         confidence=0.9,
@@ -169,3 +172,26 @@ def test_a_dash_between_words_and_a_negative_number_keep_their_space():
 
 def test_every_hyphenated_part_of_a_word_is_attached():
     assert join_words(["Fá", "-lo", "-ão", "amanhã."]) == "Fá-lo-ão amanhã."
+
+
+def test_a_change_of_speaker_ends_a_sentence():
+    sentences = build_sentences(document([
+        ("Sim", 0.0, 0.3, "SPEAKER_01"), ("concordo", 0.4, 0.8, "SPEAKER_01"),
+        ("mas", 0.9, 1.1, "SPEAKER_02"), ("porquê", 1.2, 1.5, "SPEAKER_02"),
+    ]))
+
+    assert [(item.text, item.speaker) for item in sentences] == [("Sim concordo", "SPEAKER_01"), ("mas porquê", "SPEAKER_02")]
+
+
+def test_a_word_without_speaker_never_ends_a_sentence():
+    sentences = build_sentences(document([
+        ("Sim", 0.0, 0.3, "SPEAKER_01"), ("hum", 0.4, 0.6), ("concordo", 0.7, 1.0, "SPEAKER_02"),
+    ]))
+
+    assert [(item.text, item.speaker) for item in sentences] == [("Sim hum concordo", "SPEAKER_01")]
+
+
+def test_a_sentence_takes_the_speaker_of_its_first_labelled_word():
+    sentences = build_sentences(document([("hum", 0.0, 0.2), ("Bom", 0.3, 0.5, "SPEAKER_02"), ("dia.", 0.6, 0.9, "SPEAKER_02")]))
+
+    assert [(item.text, item.speaker) for item in sentences] == [("hum Bom dia.", "SPEAKER_02")]
