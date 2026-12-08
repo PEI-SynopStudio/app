@@ -385,7 +385,7 @@ function videoStateOf(
     return Date.parse(a.updated_at) >= Date.parse(b.updated_at) ? a : b;
   }
   */
-
+}
 
 interface ClipsPanelProps {
   projectId: string;
@@ -495,5 +495,4 @@ function clipsStateOf(projectId: string, list: ClipList, projectStatus: ProjectS
     return { title: CLIPS.noMatch, text: CLIPS.noMatchText, actions: [settings(CLIPS_ACTIONS.otherSettings, true)] };
   }
   return { title: CLIPS.none, text: CLIPS.noneText, actions: [settings(CLIPS_ACTIONS.generate, true)] };
-}
 }
