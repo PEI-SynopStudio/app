@@ -19,6 +19,7 @@ import {
   type ClipList,
   type ClipOptions,
   type ClipReview,
+  type ClipStatus,
 } from "../../lib/clips";
 import { MOTION_OK } from "../../lib/gsap";
 import type { Job } from "../../lib/ingestion";
@@ -44,7 +45,18 @@ const MESSAGES = {
   asked: "Asked for:",
   playerLabel: "Player",
   listLabel: "Proposals",
+  filterLabel: "Show",
+  noMatch: "No clips match this filter.",
 } as const;
+
+type Filter = "all" | ClipStatus;
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "proposed", label: "To review" },
+  { value: "approved", label: "Approved" },
+  { value: "rejected", label: "Rejected" },
+];
 
 type Load =
   | { status: "loading" }
@@ -131,6 +143,8 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
   const [request, setRequest] = useState<PlayRequest | null>(null);
   const [reviewing, setReviewing] = useState<ReadonlySet<string>>(() => new Set());
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const [filter, setFilter] = useState<Filter>("all");
+  const visible = filter === "all" ? clips : clips.filter((clip) => clip.status === filter);
   const job = useProjectJob(project.id, CLIP_JOB_TYPE, list.job);
   const active = job !== null && isJobActive(job);
   const options = requestedOptions(clips, list.job);
@@ -210,29 +224,51 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
           <div className="proposals__intro" data-enter>
             {options && <p className="proposals__request">{describeOptions(options)}</p>}
             <p className="source__notice">{MESSAGES.aiNotice}</p>
+            <div className="toolbar">
+              <div className="segmented" role="group" aria-label={MESSAGES.filterLabel}>
+                {FILTERS.map(({ value, label }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className="segmented__btn"
+                    aria-pressed={filter === value}
+                    onClick={() => setFilter(value)}
+                  >
+                    {label}
+                    <span className="segmented__count">{countOf(clips, value)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
           <div className="proposals" data-enter>
             <aside className="proposals__player" ref={playerRef} aria-label={MESSAGES.playerLabel}>
               <ProposalPlayer projectId={project.id} request={request} />
             </aside>
-            <ol className="proposals__list" aria-label={MESSAGES.listLabel}>
-              {clips.map((clip, index) => (
-                <li key={clip.id}>
-                  <ProposalCard
-                    clip={clip}
-                    number={index + 1}
-                    projectId={project.id}
-                    language={project.language}
-                    playing={request?.clipId === clip.id}
-                    saving={reviewing.has(clip.id)}
-                    error={errors[clip.id] ?? null}
-                    onPlay={play}
-                    onViewOriginal={viewOriginal}
-                    onReview={review}
-                  />
-                </li>
-              ))}
-            </ol>
+            {visible.length === 0 ? (
+              <div className="empty">
+                <p>{MESSAGES.noMatch}</p>
+              </div>
+            ) : (
+              <ol className="proposals__list" aria-label={MESSAGES.listLabel}>
+                {visible.map((clip) => (
+                  <li key={clip.id}>
+                    <ProposalCard
+                      clip={clip}
+                      number={clips.indexOf(clip) + 1}
+                      projectId={project.id}
+                      language={project.language}
+                      playing={request?.clipId === clip.id}
+                      saving={reviewing.has(clip.id)}
+                      error={errors[clip.id] ?? null}
+                      onPlay={play}
+                      onViewOriginal={viewOriginal}
+                      onReview={review}
+                    />
+                  </li>
+                ))}
+              </ol>
+            )}
           </div>
         </>
       )}
@@ -288,4 +324,8 @@ function withoutItem(items: ReadonlySet<string>, item: string): ReadonlySet<stri
   const next = new Set(items);
   next.delete(item);
   return next;
+}
+
+function countOf(clips: Clip[], filter: Filter): number {
+  return filter === "all" ? clips.length : clips.filter((clip) => clip.status === filter).length;
 }
