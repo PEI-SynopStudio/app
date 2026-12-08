@@ -4,14 +4,22 @@ import { FORMATS, FORMAT_RATIO, type AspectRatio } from "../data/options";
 interface FormatPickerProps {
   value: AspectRatio;
   onChange: (format: AspectRatio) => void;
+  /** The formats to offer, in FORMATS order; all of them when left out. */
+  only?: readonly AspectRatio[];
 }
 
-export function FormatPicker({ value, onChange }: FormatPickerProps) {
+export function FormatPicker({ value, onChange, only }: FormatPickerProps) {
   const name = useId();
+  const formats = only ? FORMATS.filter((format) => only.includes(format.value)) : FORMATS;
 
   return (
-    <div className="formats" role="radiogroup" aria-label="Format">
-      {FORMATS.map((format) => (
+    <div
+      className="formats"
+      role="radiogroup"
+      aria-label="Format"
+      style={{ "--format-columns": formats.length } as CSSProperties}
+    >
+      {formats.map((format) => (
         <label key={format.value} className="choice format-choice">
           <input
             className="sr-only"
