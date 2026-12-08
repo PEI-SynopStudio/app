@@ -119,6 +119,8 @@ export interface MediaLinks {
   proxy_url: string;
   waveform_url: string;
   expires_in_seconds: number;
+  /** Second of the original recording where the proxy starts: a time of the original minus this is a time of the proxy. */
+  time_offset_seconds: number;
 }
 
 /** Waveform (waveform.json): the peak and RMS level of each window of window_seconds, in order. */
