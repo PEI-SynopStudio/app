@@ -9,6 +9,7 @@ from app.core.config import (
     CLIP_MIN_SECONDS,
     ERROR_EVALUATION_CLIP_DURATION,
     ERROR_EVALUATION_CLIP_OUTSIDE,
+    ERROR_EVALUATION_CLIP_OVERLAP,
     ERROR_EVALUATION_KINDS,
     ERROR_EVALUATION_RECORDING_DUPLICATE,
     ERROR_EVALUATION_RECORDING_ID_KIND,
@@ -109,7 +110,9 @@ class ReferenceClip(_Interval):
 
     @model_validator(mode="after")
     def _check_duration(self) -> ReferenceClip:
-        if not CLIP_MIN_SECONDS <= self.seconds <= CLIP_MAX_SECONDS:
+        shortest = CLIP_MIN_SECONDS - EVALUATION_TIME_TOLERANCE_SECONDS
+        longest = CLIP_MAX_SECONDS + EVALUATION_TIME_TOLERANCE_SECONDS
+        if not shortest <= self.seconds <= longest:
             raise ValueError(
                 ERROR_EVALUATION_CLIP_DURATION.format(
                     start=self.start, end=self.end, seconds=self.seconds, min=CLIP_MIN_SECONDS, max=CLIP_MAX_SECONDS
@@ -144,6 +147,14 @@ class EvaluationAnnotation(_StrictModel):
                 raise ValueError(
                     ERROR_EVALUATION_CLIP_OUTSIDE.format(start=clip.start, end=clip.end, duration=duration)
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _check_clip_overlap(self) -> EvaluationAnnotation:
+        clips = sorted(self.clips, key=lambda clip: clip.start)
+        for previous, clip in zip(clips, clips[1:]):
+            if clip.start < previous.end:
+                raise ValueError(ERROR_EVALUATION_CLIP_OVERLAP.format(start=clip.start, end=previous.end))
         return self
 
     @model_validator(mode="after")

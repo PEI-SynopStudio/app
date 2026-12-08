@@ -1237,6 +1237,7 @@ ERROR_EVALUATION_CLIP_DURATION = "The clip {start:.1f}-{end:.1f} s lasts {second
 ERROR_EVALUATION_CLIP_OUTSIDE = (
     "The clip {start:.1f}-{end:.1f} s ends after the end of the recording ({duration:.1f} s)."
 )
+ERROR_EVALUATION_CLIP_OVERLAP = "The clip at {start:.1f} s overlaps the one that ends at {end:.1f} s."
 ERROR_EVALUATION_RECORDING_DUPLICATE = "Recording id {id!r} appears more than once in the dataset."
 ERROR_EVALUATION_KINDS = "The dataset must hold one recording of each kind ({expected}); it holds: {found}."
 

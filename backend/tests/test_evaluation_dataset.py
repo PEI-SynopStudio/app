@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import RecordingKindEnum
-from app.schemas.evaluation import EvaluationAnnotation, EvaluationDataset
+from app.schemas.evaluation import EvaluationAnnotation, EvaluationDataset, ReferenceClip
 
 EXAMPLE_ANNOTATION = Path(__file__).parent / "data" / "evaluation" / "example_annotation.json"
 # The annotations folder of the real dataset (docs/evaluation-dataset.md, section 5); never set in CI.
@@ -31,6 +31,11 @@ def test_example_annotation_is_valid():
     assert annotation.transcript_window.seconds == pytest.approx(300.0)
     assert len(annotation.clips) == 5
     assert {turn.speaker for turn in annotation.turns} == {speaker.label for speaker in annotation.speakers}
+
+
+@pytest.mark.parametrize(("start", "end"), [(3.2, 8.2), (76.1, 256.1)])
+def test_clip_of_exactly_the_minimum_or_maximum_duration_is_accepted(start, end):
+    ReferenceClip(start=start, end=end, reason="reason", annotator="TL")
 
 
 def test_turns_of_different_speakers_may_overlap():
@@ -86,6 +91,7 @@ INVALID_ANNOTATIONS = [
         "after the end of the recording",
         id="clip-after-the-recording",
     ),
+    pytest.param(lambda a: a["clips"][1].update(start=680.0, end=720.0), "overlaps the one", id="clips-overlap"),
     pytest.param(lambda a: a["clips"][0].update(reason=""), "at least 1 character", id="clip-without-reason"),
     pytest.param(lambda a: a["clips"][0].pop("annotator"), "Field required", id="clip-without-annotator"),
 ]
@@ -137,7 +143,9 @@ def test_invalid_dataset_is_refused(annotations, message):
 def test_real_dataset_is_valid():
     annotations_dir = Path(EVALUATION_DATASET_DIR)
     shared_folder = annotations_dir.parent
+    assert annotations_dir.is_dir(), f"EVALUATION_DATASET_DIR is not a folder: {annotations_dir}"
     paths = sorted(annotations_dir.glob("*.json"))
+    assert paths, f"No annotation (*.json) in {annotations_dir}: point EVALUATION_DATASET_DIR to the annotations folder"
 
     annotations = []
     for path in paths:
