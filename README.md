@@ -142,3 +142,18 @@ docker run --rm -v "$PWD/backend:/app" -w /app -e PYTHONDONTWRITEBYTECODE=1 -e T
 Cada chamada ao LLM escreve uma linha INFO (prompt e versão, modelo, tentativas, segundos, tokens). Os textos dos
 prompts e das respostas contêm a transcrição (dados pessoais) e só aparecem com `LLM_LOG_CONTENT=true` e o logger em
 DEBUG (`LOG_LEVEL=DEBUG`); usar apenas com a aula de teste.
+
+
+## Dataset de avaliação
+
+O dataset de referência da avaliação da IA (T4.27) fica na pasta partilhada da equipa, nunca no git: três gravações
+com permissão documentada (aula, debate, conferência), 5 minutos de cada uma transcritos à mão com quem fala quando, e
+5 bons clips por gravação. O formato, as regras de transcrição e o que conta como bom clip estão em
+`docs/evaluation-dataset.md`; o modelo a copiar é `backend/tests/data/evaluation/example_annotation.json`.
+
+Depois de anotar, validar as anotações a partir de `backend/`, com a venv ativa. O teste também confirma que cada
+ficheiro tem o nome do `id` da gravação e que o documento de permissão existe na pasta `permissions/`:
+
+```bash
+EVALUATION_DATASET_DIR=<pasta partilhada>/evaluation-dataset/annotations python -m pytest tests/test_evaluation_dataset.py
+```

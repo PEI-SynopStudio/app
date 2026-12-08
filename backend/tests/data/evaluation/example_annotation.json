@@ -1,0 +1,76 @@
+{
+  "format_version": 1,
+  "recording": {
+    "id": "lecture-01",
+    "kind": "lecture",
+    "title": "Introduction to public finance (synthetic example)",
+    "language": "pt",
+    "duration_seconds": 2712.0,
+    "source": "https://example.org/videos/public-finance",
+    "licence": "CC BY 4.0",
+    "permission_document": "permissions/lecture-01.pdf"
+  },
+  "speakers": [
+    {"label": "S1", "role": "lecturer"},
+    {"label": "S2", "role": "student"},
+    {"label": "S3", "role": "student"}
+  ],
+  "transcript_window": {"start": 600.0, "end": 900.0},
+  "turns": [
+    {
+      "speaker": "S1",
+      "start": 600.0,
+      "end": 634.2,
+      "text": "Muito bem, vamos retomar onde ficámos na última aula. Hoje vamos ver como é que o Estado se financia e porque é que isso nos interessa a todos."
+    },
+    {
+      "speaker": "S1",
+      "start": 635.0,
+      "end": 689.6,
+      "text": "O Estado tem três fontes de receita: os impostos, as contribuições sociais e a dívida. Os impostos são a maior parte, mais ou menos 2 em cada 3 euros que entram nos cofres públicos."
+    },
+    {
+      "speaker": "S2",
+      "start": 690.3,
+      "end": 695.8,
+      "text": "Professor, isso inclui a dívida pública ou a dívida é à parte?"
+    },
+    {
+      "speaker": "S1",
+      "start": 695.1,
+      "end": 741.0,
+      "text": "A dívida é à parte, boa pergunta. A dívida não é receita no sentido próprio, é dinheiro emprestado que tem de ser devolvido com juros."
+    },
+    {
+      "speaker": "S1",
+      "start": 742.5,
+      "end": 801.2,
+      "text": "Quando a despesa é maior do que a receita temos um défice, e esse défice é financiado com dívida. Num ano bom o défice pode ficar perto de 0% [inaudible] mas a dívida acumulada não desaparece."
+    },
+    {
+      "speaker": "S3",
+      "start": 802.0,
+      "end": 806.4,
+      "text": "Então o país nunca chega a pagar a dívida toda?"
+    },
+    {
+      "speaker": "S1",
+      "start": 806.9,
+      "end": 858.3,
+      "text": "Paga, mas vai trocando dívida antiga por dívida nova. O que interessa é que a dívida cresça menos do que a economia, e é isso que vamos ver a seguir."
+    },
+    {
+      "speaker": "S1",
+      "start": 860.0,
+      "end": 900.0,
+      "text": "Abram o caderno na página 42, onde está o quadro com as receitas e as despesas do Estado nos últimos 10 anos."
+    }
+  ],
+  "clips": [
+    {"start": 635.0, "end": 689.6, "reason": "Clear list of the three sources of public revenue, understandable alone.", "annotator": "TL"},
+    {"start": 742.5, "end": 801.2, "reason": "Explains the difference between deficit and debt in one argument.", "annotator": "TL"},
+    {"start": 1310.0, "end": 1362.4, "reason": "Memorable everyday example of how a tax reaches the State budget.", "annotator": "TL"},
+    {"start": 1875.3, "end": 1921.0, "reason": "Strong answer to a student's question, with a clear conclusion.", "annotator": "TL"},
+    {"start": 2405.8, "end": 2468.0, "reason": "Summary of the lecture in under a minute, good as a closing clip.", "annotator": "TL"}
+  ]
+}
