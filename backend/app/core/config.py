@@ -1284,6 +1284,8 @@ LOG_CLIP_RENDER_FAILED = "Render failed for project %s"
 LOG_CLIP_RENDER_CANCELLED = "Render job %s cancelled; its files were removed"
 LOG_CLIP_RENDER_COMPLETED = "Render job %s: parts=%d, seconds=%.3f, files=%d"
 LOG_RENDER_DISCARD_FAILED = "Could not remove the stored files of render job %s"
+TABLE_CLIP_RENDERS = "clip_renders"
+FK_CLIP_ID = f"{TABLE_CLIPS}.id"
 
 
 def _csv(name: str, default: str) -> Tuple[str, ...]:
