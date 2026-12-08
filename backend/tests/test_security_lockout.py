@@ -4,6 +4,7 @@
 import json
 import os
 import socket
+import ssl
 import uuid
 from html.parser import HTMLParser
 from pathlib import Path
@@ -79,7 +80,7 @@ def public_hosts(monkeypatch):
 
 
 def new_browser():
-    return httpx.Client(verify=CA_FILE, follow_redirects=True, timeout=30)
+    return httpx.Client(verify=ssl.create_default_context(cafile=CA_FILE),follow_redirects=True, timeout=30)
 
 
 @pytest.mark.stack
