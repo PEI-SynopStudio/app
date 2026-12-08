@@ -1,14 +1,16 @@
 from __future__ import annotations
 
-from pydantic import ConfigDict, Field
+from typing import Optional
 
-from app.core.config import SEGMENT_MIN_WORDS, TRANSCRIPT_WORD_MAX_LENGTH, TRANSCRIPT_WORD_PATTERN
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.core.config import SEGMENT_MIN_WORDS, TRANSCRIPT_WORD_MAX_LENGTH, TRANSCRIPT_WORD_PATTERN, DiarizationStatusEnum
 from app.schemas.clips import Position, Sentence, _StrictModel
-from app.schemas.transcript import TranscriptMetadata, TranscriptSegment, TranscriptWord
+from app.schemas.transcript import Count, SpeakerLabel, TranscriptMetadata, TranscriptSegment, TranscriptWord
 
 
 class TranscriptWordResponse(TranscriptWord):
-    """A word as the API shows it: clips point to its position; its speaker stays empty until diarization (T4.8)."""
+    """A word as the API shows it: clips point to its position; its speaker is a label named in the speakers list."""
 
     position: Position
 
@@ -17,8 +19,22 @@ class TranscriptSegmentResponse(TranscriptSegment):
     words: list[TranscriptWordResponse] = Field(min_length=SEGMENT_MIN_WORDS)
 
 
+class TranscriptSpeakerResponse(BaseModel):
+    """A speaker found by diarization: words and sentences carry its label; the name is the user's, null until set."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    label: SpeakerLabel
+    name: Optional[str]
+    position: Position
+    word_count: Count
+
+
 class TranscriptResponse(TranscriptMetadata):
 
+    diarization_status: DiarizationStatusEnum
+    speaker_count: Count
+    speakers: list[TranscriptSpeakerResponse]
     segments: list[TranscriptSegmentResponse]
     sentences: list[Sentence]
 

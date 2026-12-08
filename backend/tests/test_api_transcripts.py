@@ -15,7 +15,7 @@ from app.services.workflow.jobs import apply_job_event, create_transcription_job
 from app.services.workflow.rabbitmq import get_dispatcher
 from conftest import add_user, sign_in
 from test_submission import dispatcher, finished_asset, make_project, storage  # noqa: F401
-from test_transcription_results import completed, transcription  # noqa: F401
+from test_transcription_results import DIARIZED, TRANSCRIPT_KEY, completed, labelled, transcription  # noqa: F401
 
 
 class UnreachableBroker(JobDispatcher):
@@ -65,6 +65,17 @@ def stored(db, transcription, user):
     return own(db, str(job.project_id), user)
 
 
+@pytest.fixture
+def diarized(db, transcription, user):
+    """A finished transcript with speakers, stored the way T4.8 stores them: SPEAKER_01 says 'Bom dia.', SPEAKER_02 'Em'."""
+    job, object_storage = transcription
+    object_storage.objects[(str(job.project_id), TRANSCRIPT_KEY)] = (
+        labelled("SPEAKER_01", "SPEAKER_01", "SPEAKER_02", None).model_dump_json().encode()
+    )
+    apply_job_event(db, completed(job, **DIARIZED), lambda: object_storage)
+    return own(db, str(job.project_id), user)
+
+
 def test_the_whole_transcript_is_returned_with_its_models(client, stored):
     response = client.get(f"/projects/{stored}/transcript")
 
@@ -75,7 +86,7 @@ def test_the_whole_transcript_is_returned_with_its_models(client, stored):
     assert [(word["text"], word["aligned"]) for word in body["segments"][1]["words"]] == [("Em", True), ("2024.", False)]
 
 
-def test_each_word_has_its_position_and_no_speaker_yet(client, stored):
+def test_each_word_has_its_position_and_no_speaker_without_diarization(client, stored):
     body = client.get(f"/projects/{stored}/transcript").json()
 
     words = [word for segment in body["segments"] for word in segment["words"]]
@@ -133,6 +144,40 @@ def test_a_time_range_returns_the_sentences_that_overlap_it_with_their_numbers(c
     response = client.get(f"/projects/{stored}/transcript?{query}")
 
     assert [sentence["index"] for sentence in response.json()["sentences"]] == indexes
+
+
+def test_the_speakers_are_listed_in_order_without_names(client, diarized):
+    body = client.get(f"/projects/{diarized}/transcript").json()
+
+    assert (body["diarization_status"], body["speaker_count"]) == ("done", 2)
+    assert body["speakers"] == [
+        {"label": "SPEAKER_01", "name": None, "position": 0, "word_count": 2},
+        {"label": "SPEAKER_02", "name": None, "position": 1, "word_count": 1},
+    ]
+
+
+def test_words_and_sentences_carry_the_speaker_label(client, diarized):
+    body = client.get(f"/projects/{diarized}/transcript").json()
+
+    words = [word for segment in body["segments"] for word in segment["words"]]
+    assert [word["speaker"] for word in words] == ["SPEAKER_01", "SPEAKER_01", "SPEAKER_02", None]
+    assert [(sentence["index"], sentence["speaker"]) for sentence in body["sentences"]] == [
+        (0, "SPEAKER_01"),
+        (1, "SPEAKER_02"),
+    ]
+
+
+def test_a_time_range_keeps_every_speaker(client, diarized):
+    body = client.get(f"/projects/{diarized}/transcript?start=1.8").json()
+
+    assert [segment["text"] for segment in body["segments"]] == ["Em 2024."]
+    assert [speaker["label"] for speaker in body["speakers"]] == ["SPEAKER_01", "SPEAKER_02"]
+
+
+def test_a_transcript_without_diarization_has_no_speakers(client, stored):
+    body = client.get(f"/projects/{stored}/transcript").json()
+
+    assert (body["diarization_status"], body["speaker_count"], body["speakers"]) == ("disabled", 0, [])
 
 
 @pytest.mark.parametrize("query", ["start=2&end=1", "start=2&end=2", "start=-1"])

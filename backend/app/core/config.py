@@ -1267,6 +1267,11 @@ ERROR_TRANSCRIPT_WORD_NOT_FOUND = "The transcript of project {project_id} has no
 AUDIT_DETAIL_WORD_POSITION = "word_position"
 AUDIT_DETAIL_OLD_TEXT = "old_text"
 AUDIT_DETAIL_NEW_TEXT = "new_text"
+TRANSCRIPT_SPEAKER_ROUTE = "/{project_id}/transcript/speakers/{label}"
+ERROR_TRANSCRIPT_SPEAKER_NOT_FOUND = "The transcript of project {project_id} has no speaker {label}."
+AUDIT_DETAIL_SPEAKER_LABEL = "speaker_label"
+AUDIT_DETAIL_OLD_NAME = "old_name"
+AUDIT_DETAIL_NEW_NAME = "new_name"
 # --- Evaluation dataset (T4.26, docs/evaluation-dataset.md) ---
 class RecordingKindEnum(str, Enum):
     """Kind of recording in the evaluation dataset; the dataset holds one of each."""

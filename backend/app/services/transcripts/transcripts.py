@@ -44,6 +44,7 @@ class TranscriptWordNotFoundError(LookupError):
 def read_transcript(
     db: Session, project_id: str, start: Optional[float] = None, end: Optional[float] = None
 ) -> transcript_api.TranscriptResponse:
+    """start/end filter segments and sentences; the speakers list stays whole, since any word may point to it."""
     if start is not None and end is not None and end <= start:
         raise ValueError(ERROR_TRANSCRIPT_RANGE)
     transcript = _latest_transcript(db, get_project(db, project_id))
@@ -58,6 +59,9 @@ def read_transcript(
     sentences = build_sentences(schema.TranscriptDocument(language=transcript.language, segments=segments))
     return transcript_api.TranscriptResponse(
         **schema.TranscriptMetadata.model_validate(transcript).model_dump(),
+        diarization_status=transcript.diarization_status,
+        speaker_count=transcript.speaker_count,
+        speakers=[transcript_api.TranscriptSpeakerResponse.model_validate(speaker) for speaker in transcript.speakers],
         segments=[segment for segment in segments if _overlaps(segment, start, end)],
         sentences=[sentence for sentence in sentences if _overlaps(sentence, start, end)],
     )
