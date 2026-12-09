@@ -65,6 +65,13 @@ def test_without_a_subject_no_criterion_is_asked():
     assert provider.requests == []
 
 
+def test_a_subject_of_spaces_asks_for_no_criterion():
+    criterion, provider = describe([], ClipOptions(topic="  \n "))
+
+    assert criterion is None
+    assert provider.requests == []
+
+
 def test_the_criterion_keeps_what_counts_and_what_does_not():
     criterion, _ = describe([criterion_reply(["a speaker explains how energy is stored"], ["a passing mention"])])
 

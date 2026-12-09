@@ -28,7 +28,7 @@ def describe_subject(
 ) -> Optional[SubjectCriterion]:
     """None without a subject, and when the model gives no valid criterion after its retries: the later prompts then
     use the subject alone. LLMUnavailableError goes up, since no clip can be proposed without the model."""
-    if not options.topic:
+    if not subject_requested(options):
         return None
     try:
         reply = llm.complete_json(_prompt(topics, options, language), SubjectCriterion)
@@ -71,6 +71,11 @@ def prompt_criterion(criterion: Optional[SubjectCriterion]) -> Tuple[str, str]:
 def prompt_option(text: Optional[str]) -> str:
     cleaned = clean_user_text(text) if text else ""
     return cleaned or PROMPT_NOT_SET
+
+
+def subject_requested(options: ClipOptions) -> bool:
+    """A subject made only of spaces or control characters is no subject."""
+    return bool(options.topic and clean_user_text(options.topic))
 
 
 def _prompt(topics: Sequence[Topic], options: ClipOptions, language: str) -> Prompt:
