@@ -545,6 +545,7 @@ class JobStepProcessingEnum(str, Enum):
     TRANSCRIBING = "transcribing"
     DIARIZING = "diarizing"  # who spoke when
     SEGMENTING_TOPICS = "segmenting_topics"
+    UNDERSTANDING_REQUEST = "understanding_request"  # turning the requested subject into a criterion
     PROPOSING_CLIPS = "proposing_clips"
     VALIDATING_CLIPS = "validating_clips"  # no LLM: sentence numbers become exact word times
     RANKING_CLIPS = "ranking_clips"
@@ -628,6 +629,7 @@ JOB_STEP_MESSAGES = {
     JobTypeEnum.CLIP_PROPOSAL: {
         JobStepProcessingEnum.INITIALIZING: "Reading the transcript",
         JobStepProcessingEnum.SEGMENTING_TOPICS: "Finding the topics",
+        JobStepProcessingEnum.UNDERSTANDING_REQUEST: "Understanding the request",
         JobStepProcessingEnum.PROPOSING_CLIPS: "Selecting clip candidates",
         JobStepProcessingEnum.VALIDATING_CLIPS: "Checking the clips against the transcript",
         JobStepProcessingEnum.RANKING_CLIPS: "Ranking the clips",
@@ -672,7 +674,8 @@ JOB_STEP_WEIGHTS = {
     JobTypeEnum.CLIP_PROPOSAL: {
         JobStepProcessingEnum.INITIALIZING: (0.0, 5.0),
         JobStepProcessingEnum.SEGMENTING_TOPICS: (5.0, 35.0),
-        JobStepProcessingEnum.PROPOSING_CLIPS: (35.0, 75.0),
+        JobStepProcessingEnum.UNDERSTANDING_REQUEST: (35.0, 40.0),
+        JobStepProcessingEnum.PROPOSING_CLIPS: (40.0, 75.0),
         JobStepProcessingEnum.VALIDATING_CLIPS: (75.0, 80.0),
         JobStepProcessingEnum.RANKING_CLIPS: (80.0, 90.0),
         JobStepProcessingEnum.PERSISTING_RESULTS: (90.0, 95.0),
@@ -1043,6 +1046,7 @@ class DiscardReasonEnum(str, Enum):
     FABRICATED_QUOTE = "fabricated_quote"
     DUPLICATE = "duplicate"
     BELOW_RANK = "below_rank"
+    OFF_SUBJECT = "off_subject"  # the model rated it as not about the requested subject
 
 
 class ScoreCriterionEnum(str, Enum):
@@ -1078,6 +1082,13 @@ CLIP_TITLE_MAX_LENGTH = 120
 CLIP_RATIONALE_MAX_LENGTH = 600
 CHAPTER_TITLE_MAX_LENGTH = 120
 CHAPTER_SUMMARY_MAX_LENGTH = 600
+# Criterion of a requested subject (docs/llm-contract.md section 8.2): what counts as the subject and what does not.
+# Items beyond the maximum are ignored rather than rejected, so a long reply costs no retry.
+SUBJECT_CRITERION_MAX_ITEMS = 5
+SUBJECT_CRITERION_ITEM_MAX_LENGTH = 200
+# Reasons the model writes before a rating, so it reads the excerpt before it rates it.
+SUBJECT_REASON_MAX_LENGTH = 300
+RATING_REASON_MAX_LENGTH = 300
 # Most separate parts of the original one proposed clip may join.
 CLIP_MAX_RANGES = 3
 RATING_MIN = 1
@@ -1092,6 +1103,7 @@ CLIP_PROPOSALS_FILE = "proposals.json"
 PROMPT_TOPIC_SEGMENTATION = "topic_segmentation"
 PROMPT_CLIP_CANDIDATES = "clip_candidates"
 PROMPT_CLIP_RATING = "clip_rating"
+PROMPT_SUBJECT_CRITERION = "subject_criterion"
 PROMPT_CLIP_METADATA = "clip_metadata"  # reserved for T4.23
 
 
@@ -1245,7 +1257,17 @@ TOPIC_MIN_SECONDS = 60
 ERROR_TOPICS_NO_SENTENCES = "The transcript has no sentences to split into topics."
 CLIP_MAX_CANDIDATES_PER_TOPIC = 3
 PROMPT_NOT_SET = "not specified"
-CLIP_RATING_BATCH_SIZE = 8
+# A candidate or clip rated below these on the requested subject is discarded as off_subject (FR09, FR10).
+CLIP_MIN_SUBJECT_RELEVANCE = 4
+CLIP_MIN_SUBJECT_RATING = 4
+LOG_SUBJECT_CRITERION_FAILED = "Subject criterion unavailable after its retries; the prompts use the subject alone"
+# How the chapters and the criterion are written in the prompts: one line each.
+PROMPT_LIST_SEPARATOR = "\n"
+PROMPT_CHAPTER_LINE = "- {title}: {summary}"
+PROMPT_CRITERION_ITEM = "- {item}"
+PROMPT_CRITERION_EMPTY = "- (none)"
+# Small batches keep a small model from copying the same ratings to every clip.
+CLIP_RATING_BATCH_SIZE = 4
 PROMPT_CLIP_HEADER = "Clip {number} ({duration} s):"
 PROMPT_CLIP_CUT = "\n(the clip skips part of the talk here)\n"
 PROMPT_CLIP_SEPARATOR = "\n\n"
@@ -1270,6 +1292,7 @@ AUDIT_DETAIL_LLM_MODEL = "llm_model"
 AUDIT_DETAIL_PROMPT_VERSION = "prompt_version"
 AUDIT_DETAIL_PROMPT_VERSIONS = "prompt_versions"
 AUDIT_DETAIL_AI_GENERATED = "ai_generated"
+AUDIT_DETAIL_SUBJECT_CRITERION = "subject_criterion"
 AUDIT_CLIP_PROPOSED_FIELDS = {"title", "rationale", "intervals", "warnings", "score"}
 AUDIT_CLIP_PROPOSAL_COMPLETED_FIELDS = {"clip_count", "discarded_count"}
 REPLACEABLE_CLIP_STATUSES = (ClipStatusEnum.PROPOSED, ClipStatusEnum.REJECTED)

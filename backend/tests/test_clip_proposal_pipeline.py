@@ -14,6 +14,7 @@ from app.core.config import (
     LLM_UNAVAILABLE_RETRIES,
     PROMPT_CLIP_CANDIDATES,
     PROMPT_CLIP_RATING,
+    PROMPT_SUBJECT_CRITERION,
     PROMPT_TOPIC_SEGMENTATION,
     AuditAction,
     JobErrorCodeEnum,
@@ -22,7 +23,7 @@ from app.core.config import (
     get_settings,
 )
 from app.database.models import AuditLog
-from app.schemas.clips import ClipOptions, ClipProposalDocument
+from app.schemas.clips import ClipOptions, ClipProposalDocument, SubjectCriterion
 from app.schemas.job import ClipProposalParams, JobRequestMessage
 from app.schemas.transcript import TranscriptDocument
 from app.services.llm import client as llm_client
@@ -41,7 +42,8 @@ from test_transcription_results import TRANSCRIPT_KEY, completed, transcription 
 TRANSCRIPT = Path(__file__).parent / "data" / "clips" / "short_transcript.json"
 SNAPSHOT_KEY = "clips/job/transcript.json"
 TRANSCRIPT_ID = uuid.uuid4()
-OPTIONS = ClipOptions(min_duration_seconds=20, max_duration_seconds=45, topic="inflação")
+OPTIONS = ClipOptions(min_duration_seconds=20, max_duration_seconds=45)
+SUBJECT_OPTIONS = OPTIONS.model_copy(update={"topic": "inflação"})
 STEPS = [
     JobStepProcessingEnum.INITIALIZING,
     JobStepProcessingEnum.SEGMENTING_TOPICS,
@@ -92,11 +94,11 @@ def object_storage(project_id):
     return storage
 
 
-def request(project_id, transcript_key=SNAPSHOT_KEY):
+def request(project_id, transcript_key=SNAPSHOT_KEY, options=OPTIONS):
     return JobRequestMessage(
         job_id=uuid.uuid4(),
         project_id=project_id,
-        parameters=ClipProposalParams(transcript_id=TRANSCRIPT_ID, options=OPTIONS),
+        parameters=ClipProposalParams(transcript_id=TRANSCRIPT_ID, options=options),
         transcript_key=transcript_key,
     )
 
@@ -127,6 +129,7 @@ def test_proposals_are_stored_and_reported(storage, object_storage, project_id):
     assert (output["topic_count"], output["candidate_count"], output["clip_count"]) == (3, 4, 3)
     assert output["discarded_count"] == {
         "unknown_sentence": 1, "too_short": 0, "too_long": 0, "fabricated_quote": 0, "duplicate": 0, "below_rank": 0,
+        "off_subject": 0,
     }
     assert (output["llm"], output["llm_call_count"]) == ({"provider": "fake", "model": "fake-model"}, 4)
     sent_versions = {sent.prompt_name: sent.prompt_version for sent in llm_provider.requests}
@@ -294,7 +297,7 @@ def ranking_on(monkeypatch):
 
 def test_ranking_rates_the_clips_and_orders_them_by_score(storage, object_storage, project_id, ranking_on):
     ratings = json.dumps({"ratings": [
-        {"clip": number, "scores": {criterion: rating for criterion in ("completeness", "rigour", "standalone", "topic_match")}}
+        {"clip": number, "reason": "Porque sim.", "scores": {criterion: rating for criterion in ("completeness", "rigour", "standalone")}}
         for number, rating in enumerate((2, 5, 4))
     ]})
     llm_provider = FakeLLMProvider({
@@ -310,3 +313,85 @@ def test_ranking_rates_the_clips_and_orders_them_by_score(storage, object_storag
     assert [clip.intervals[0].first_sentence for clip in document.clips] == [15, 33, 3]
     assert [clip.score for clip in document.clips] == [1.0, 0.75, 0.25]
     assert (final.output["llm_call_count"], PROMPT_CLIP_RATING in final.output["prompt_versions"]) == (5, True)
+
+
+CRITERION = SubjectCriterion(counts=["alguém explica as causas da inflação"], does_not_count=["uma menção de passagem"])
+SUBJECT_STEPS = STEPS[:2] + [JobStepProcessingEnum.UNDERSTANDING_REQUEST] + STEPS[2:]
+
+
+def subject_candidates_reply(*candidates):
+    return json.dumps({"candidates": [
+        {
+            "ranges": [{"first": first, "last": last}], "subject_reason": "Fala da inflação.",
+            "subject_relevance": relevance, "title": "Excerto", "rationale": "Argumento completo.",
+        }
+        for first, last, relevance in candidates
+    ]})
+
+
+def subject_provider(criterion=(CRITERION.model_dump_json(),), ratings=()):
+    return FakeLLMProvider({
+        PROMPT_TOPIC_SEGMENTATION: [TOPICS],
+        PROMPT_SUBJECT_CRITERION: list(criterion),
+        PROMPT_CLIP_CANDIDATES: [
+            subject_candidates_reply((3, 7, 5)), subject_candidates_reply((15, 19, 2)), subject_candidates_reply((33, 37, 4)),
+        ],
+        PROMPT_CLIP_RATING: list(ratings),
+    })
+
+
+def sent(llm_provider, prompt_name):
+    return [item.messages[1].content for item in llm_provider.requests if item.prompt_name == prompt_name]
+
+
+def test_a_subject_is_made_explicit_and_drops_the_candidates_off_it(storage, object_storage, project_id):
+    llm_provider = subject_provider()
+
+    final, events = run(storage, object_storage, llm_provider, request(project_id, options=SUBJECT_OPTIONS))
+
+    assert final.status == JobStatusEnum.COMPLETED, final.error_message
+    assert [event.step for event in events[:-1] if event.step_progress == 0] == SUBJECT_STEPS
+    document = stored_document(object_storage, project_id, final)
+    assert document.subject_criterion == CRITERION
+    assert [clip.intervals[0].first_sentence for clip in document.clips] == [3, 33]
+    assert [(item.topic_position, item.reason.value) for item in document.discarded] == [(1, "off_subject")]
+    assert (final.output["candidate_count"], final.output["clip_count"]) == (3, 2)
+    assert final.output["discarded_count"]["off_subject"] == 1
+    assert all("- alguém explica as causas da inflação" in user for user in sent(llm_provider, PROMPT_CLIP_CANDIDATES))
+
+
+def test_with_ranking_clips_rated_off_the_subject_are_dropped_too(storage, object_storage, project_id, ranking_on):
+    ratings = json.dumps({"ratings": [
+        {"clip": number, "reason": "Avaliado.", "scores": {"completeness": 4, "rigour": 4, "standalone": 4, "topic_match": match}}
+        for number, match in enumerate((5, 2))
+    ]})
+    llm_provider = subject_provider(ratings=[ratings])
+
+    final, _ = run(storage, object_storage, llm_provider, request(project_id, options=SUBJECT_OPTIONS))
+
+    document = stored_document(object_storage, project_id, final)
+    assert [clip.intervals[0].first_sentence for clip in document.clips] == [3]
+    assert final.output["discarded_count"]["off_subject"] == 2
+    assert "- uma menção de passagem" in sent(llm_provider, PROMPT_CLIP_RATING)[0]
+
+
+def test_an_invalid_criterion_leaves_the_subject_alone(storage, object_storage, project_id):
+    llm_provider = subject_provider(criterion=["not json"] * LLM_MAX_ATTEMPTS)
+
+    final, _ = run(storage, object_storage, llm_provider, request(project_id, options=SUBJECT_OPTIONS))
+
+    assert final.status == JobStatusEnum.COMPLETED, final.error_message
+    assert stored_document(object_storage, project_id, final).subject_criterion is None
+    assert all(
+        "Subject: inflação\nWhat counts as the subject:\nnot specified" in user
+        for user in sent(llm_provider, PROMPT_CLIP_CANDIDATES)
+    )
+
+
+def test_without_a_subject_no_criterion_is_asked(storage, object_storage, project_id):
+    llm_provider = provider()
+
+    final, _ = run(storage, object_storage, llm_provider, request(project_id))
+
+    assert stored_document(object_storage, project_id, final).subject_criterion is None
+    assert sent(llm_provider, PROMPT_SUBJECT_CRITERION) == []

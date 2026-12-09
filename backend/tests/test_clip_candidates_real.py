@@ -8,6 +8,7 @@ from app.schemas.clips import ClipOptions
 from app.schemas.transcript import TranscriptDocument
 from app.services.clips.candidates import propose_candidates
 from app.services.clips.sentences import build_sentences
+from app.services.clips.subject import describe_subject, keep_on_subject
 from app.services.clips.topics import segment_topics
 from app.services.clips.validation import validate_candidates
 from app.services.llm.client import LLMClient
@@ -46,18 +47,23 @@ def test_real_model_proposes_clips_that_pass_validation(client, path):
     sentences = build_sentences(document)
     options = ClipOptions(topic=TEST_LLM_CLIP_TOPIC)
     topics = segment_topics(client, sentences, document.language, lambda percent: None)
+    criterion = describe_subject(client, topics, options, document.language)
 
-    candidates = [
+    proposed = [
         candidate
         for topic in topics
-        for candidate in propose_candidates(client, topic, sentences, options, document.language)
+        for candidate in propose_candidates(client, topic, sentences, options, document.language, criterion)
     ]
+    candidates, off_subject = keep_on_subject(proposed)
     result = validate_candidates(candidates, sentences, topics, options)
+    result.discarded.extend(off_subject)
 
     print(
         f"\n{path.name}: {len(sentences)} sentences, {len(topics)} topics, "
         f"{len(candidates)} candidates, {len(result.clips)} clips"
     )
+    if criterion:
+        print(f"counts: {criterion.counts}\ndoes not count: {criterion.does_not_count}")
     for clip in result.clips:
         warnings = [warning.value for warning in clip.warnings]
         print(f"[{clip.position}] topic {clip.topic_position}, {clip.duration_seconds:.1f} s {warnings} {clip.title}")

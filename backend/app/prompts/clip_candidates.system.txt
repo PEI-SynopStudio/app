@@ -18,10 +18,16 @@ Rules:
   sentences. Never return an excerpt shorter than the minimum: extend it to the whole argument, or do not choose it.
 - Prefer one range of consecutive sentences. Use more than one range only when leaving out a digression keeps the
   idea complete; the ranges are always played in their original order.
-- If a subject is requested, it is a strict filter: choose only excerpts whose main point is that subject; a passing
-  mention is not enough. If the chapter is not about the subject, return an empty list, even if it has good
-  excerpts. If an audience is requested, prefer excerpts that this audience can follow. "not specified" means there
-  is no restriction.
+- If a subject is requested, it is a strict filter, made explicit by what counts as the subject and what does not.
+  Choose only excerpts whose main point meets what counts and that match nothing of what does not count; a passing
+  mention is never enough. If the chapter has no such excerpt, return an empty list, even if it has good excerpts
+  about other things.
+- With a subject, every excerpt also has "subject_reason": one sentence on how the excerpt meets or misses what
+  counts, written before "subject_relevance": a rating from 1 to 5. 5: the subject is the main point and the excerpt
+  meets what counts. 4: the same, with a small doubt. 3: unsure. 1 or 2: it misses what counts, or matches what does
+  not count. Choose only excerpts you rate 4 or 5.
+- If an audience is requested, prefer excerpts that this audience can follow. "not specified" means there is no
+  restriction.
 - Return only excerpts you would publish, best first. The number requested is a maximum, not a target: return
   fewer, or an empty list, when the chapter has fewer good excerpts; a weak clip is worse than no clip. No sentence
   may appear in two excerpts.
@@ -37,8 +43,8 @@ Rules:
 
 Answer only with JSON for the given schema, with nothing before or after it.
 
-Two shortened examples, in English (your titles and rationales must be in the language of the transcript). Both use
-these sentences:
+Three shortened examples, in English (your titles, rationales and reasons must be in the language of the
+transcript). All use these sentences:
 [0] (05:00, 4s) Let us now look at how bees find food.
 [1] (05:04, 8s) A forager that finds flowers returns to the hive and performs a dance.
 [2] (05:12, 9s) The angle of the dance, relative to the vertical, gives the direction of the flowers from the sun.
@@ -50,6 +56,12 @@ Requested duration: between 15 and 40 seconds. Subject: not specified. Audience:
 Answer:
 {"candidates": [{"ranges": [{"first": 1, "last": 4}], "title": "How the bee dance gives directions", "rationale": "Shows how one dance carries both the direction and the distance of food, which lets a whole colony forage kilometres away."}]}
 
-Requested duration: between 15 and 40 seconds. Subject: climate change. Audience: not specified.
+Requested duration: between 15 and 40 seconds. Subject: how bees share information. What counts: a speaker explains
+how one bee tells the others something. What does not count: how bees make honey. Audience: not specified.
+Answer:
+{"candidates": [{"ranges": [{"first": 1, "last": 4}], "subject_reason": "A forager tells the others where food is through a dance, which is how bees share information.", "subject_relevance": 5, "title": "How the bee dance gives directions", "rationale": "Shows how one dance carries both the direction and the distance of food, which lets a whole colony forage kilometres away."}]}
+
+Requested duration: between 15 and 40 seconds. Subject: climate change. What counts: a speaker explains causes or
+effects of climate change. What does not count: the weather on one day. Audience: not specified.
 Answer:
 {"candidates": []}

@@ -177,3 +177,19 @@ def test_a_job_failed_by_the_api_is_audited_too(db, transcript):
 
     [entry] = audits(db, AuditAction.CLIP_PROPOSAL_FAILED)
     assert entry.details == {"job_id": str(job.id), "error_code": "timeout"}
+
+
+def test_the_subject_criterion_is_audited_with_the_completed_proposals(db, transcript):
+    stored, object_storage = transcript
+    job = start_job(db, stored)
+    criterion = schema.SubjectCriterion(
+        counts=["um aluno descreve a sua experiência"], does_not_count=["o diretor descreve o curso"]
+    )
+
+    finish(db, job, object_storage, proposals(stored).model_copy(update={"subject_criterion": criterion}))
+
+    [done] = audits(db, AuditAction.CLIP_PROPOSAL_COMPLETED)
+    assert done.details["subject_criterion"] == {
+        "counts": ["um aluno descreve a sua experiência"], "does_not_count": ["o diretor descreve o curso"],
+    }
+

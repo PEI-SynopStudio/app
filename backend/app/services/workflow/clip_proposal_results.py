@@ -18,6 +18,7 @@ from app.core.config import (
     AUDIT_DETAIL_LLM_PROVIDER,
     AUDIT_DETAIL_PROMPT_VERSION,
     AUDIT_DETAIL_PROMPT_VERSIONS,
+    AUDIT_DETAIL_SUBJECT_CRITERION,
     AUDIT_DETAIL_TOPIC_COUNT,
     CLIP_PROPOSALS_FILE,
     JSON_DUMP_MODE,
@@ -110,15 +111,13 @@ def _record_success(db: Session, job: Job, open_object_storage: Callable[[], Obj
                 AUDIT_DETAIL_AI_GENERATED: document.ai_generated,
             },
         )
-    record_audit(
-        db,
-        job.project_id,
-        AuditAction.CLIP_PROPOSAL_COMPLETED,
-        {
-            AUDIT_DETAIL_JOB_ID: str(job.id),
-            **output.model_dump(mode=JSON_DUMP_MODE, include=AUDIT_CLIP_PROPOSAL_COMPLETED_FIELDS),
-        },
-    )
+    completed = {
+        AUDIT_DETAIL_JOB_ID: str(job.id),
+        **output.model_dump(mode=JSON_DUMP_MODE, include=AUDIT_CLIP_PROPOSAL_COMPLETED_FIELDS),
+    }
+    if document.subject_criterion is not None:
+        completed[AUDIT_DETAIL_SUBJECT_CRITERION] = document.subject_criterion.model_dump(mode=JSON_DUMP_MODE)
+    record_audit(db, job.project_id, AuditAction.CLIP_PROPOSAL_COMPLETED, completed)
 
 
 def _add_topics(db: Session, job: Job, document: ClipProposalDocument, prompt_version: str) -> Dict[int, uuid.UUID]:

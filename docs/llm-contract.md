@@ -256,6 +256,16 @@ class TopicReply(BaseModel):
     topics: List[TopicDraft] = Field(min_length=1)
 
 
+CriterionItem = Annotated[str, Field(min_length=1, max_length=SUBJECT_CRITERION_ITEM_MAX_LENGTH)]
+
+
+class SubjectCriterion(BaseModel):
+    """The requested subject made explicit, once per job; also stored in proposals.json (FR18)."""
+
+    counts: List[CriterionItem] = Field(min_length=1)
+    does_not_count: List[CriterionItem]
+
+
 class CandidateDraft(BaseModel):
     ranges: List[SentenceRange] = Field(min_length=1, max_length=CLIP_MAX_RANGES)
     title: str = Field(min_length=1, max_length=CLIP_TITLE_MAX_LENGTH)
@@ -266,8 +276,24 @@ class CandidateReply(BaseModel):
     candidates: List[CandidateDraft]  # empty when the topic has no good excerpt
 
 
+class SubjectCandidateDraft(BaseModel):
+    """A candidate when a subject is requested. The reason comes before the rating: the model judges the excerpt
+    against the criterion before it rates it."""
+
+    ranges: List[SentenceRange] = Field(min_length=1, max_length=CLIP_MAX_RANGES)
+    subject_reason: str = Field(min_length=1, max_length=SUBJECT_REASON_MAX_LENGTH)
+    subject_relevance: Rating
+    title: str = Field(min_length=1, max_length=CLIP_TITLE_MAX_LENGTH)
+    rationale: str = Field(min_length=1, max_length=CLIP_RATIONALE_MAX_LENGTH)
+
+
+class SubjectCandidateReply(BaseModel):
+    candidates: List[SubjectCandidateDraft]  # empty when the topic is not about the subject
+
+
 class RatingDraft(BaseModel):
     clip: Position  # number of the clip in the list sent to the model
+    reason: str = Field(min_length=1, max_length=RATING_REASON_MAX_LENGTH)  # written before the scores
     scores: Dict[ScoreCriterionEnum, Rating]
 
 
@@ -293,6 +319,7 @@ class ClipCandidate(BaseModel):
     ranges: List[SentenceRange]
     title: str
     rationale: str
+    subject_relevance: Optional[Rating] = None  # only when a subject is requested
 
 
 class SourceInterval(BaseModel):
@@ -346,6 +373,7 @@ class ClipProposalDocument(BaseModel):
     ai_generated: Literal[True] = True
     transcript_id: uuid.UUID
     options: ClipOptions
+    subject_criterion: Optional[SubjectCriterion] = None  # None without a subject, or when it could not be written
     llm: LLMInfo
     prompt_versions: Dict[str, str]
     topics: List[Topic]
@@ -683,10 +711,12 @@ Every function below is pure apart from its LLM calls: no database, no object st
 | `format_sentences` | `services/clips/sentences.py` | Murilo | `(sentences: Sequence[Sentence]) -> str` | section 5.2 |
 | `join_words` | `services/clips/sentences.py` | Murilo | `(words: Iterable[str]) -> str` | section 5.1; also joins the clip text of validation (section 9, rule 6) and of `IntervalResponse` (section 14) |
 | `segment_topics` | `services/clips/topics.py` | Murilo | `(llm: LLMClient, sentences: Sequence[Sentence], language: str, report: ProgressCallback) -> List[Topic]` | section 8.1 |
-| `propose_candidates` | `services/clips/candidates.py` | Murilo | `(llm: LLMClient, topic: Topic, sentences: Sequence[Sentence], options: ClipOptions, language: str) -> List[ClipCandidate]` | section 8.2 |
+| `propose_candidates` | `services/clips/candidates.py` | Murilo | `(llm: LLMClient, topic: Topic, sentences: Sequence[Sentence], options: ClipOptions, language: str, criterion: Optional[SubjectCriterion] = None) -> List[ClipCandidate]` | section 8.2 |
+| `describe_subject` | `services/clips/subject.py` | David | `(llm: LLMClient, topics: Sequence[Topic], options: ClipOptions, language: str) -> Optional[SubjectCriterion]` | section 8.3 |
+| `keep_on_subject` | `services/clips/subject.py` | David | `(candidates: Sequence[ClipCandidate]) -> Tuple[List[ClipCandidate], List[DiscardedCandidate]]` | section 8.3 |
 | `validate_candidates` | `services/clips/validation.py` | David | `(candidates: Sequence[ClipCandidate], sentences: Sequence[Sentence], topics: Sequence[Topic], options: ClipOptions) -> ValidationResult` | section 9 |
 | `build_intervals` | `services/clips/validation.py` | David | `(ranges: Sequence[SentenceRange], sentences: Sequence[Sentence]) -> List[SourceInterval]` | public, reused by the editor (T4.19) |
-| `rate_clips` | `services/clips/rating.py` | Murilo | `(llm: LLMClient, clips: Sequence[ClipProposal], sentences: Sequence[Sentence], options: ClipOptions, language: str) -> List[ClipRating]` | section 10 |
+| `rate_clips` | `services/clips/rating.py` | Murilo | `(llm: LLMClient, clips: Sequence[ClipProposal], sentences: Sequence[Sentence], options: ClipOptions, language: str, subject_criterion: Optional[SubjectCriterion] = None) -> List[ClipRating]` | section 10 |
 | `rank_clips` | `services/clips/ranking.py` | David | `(clips: Sequence[ClipProposal], ratings: Optional[Sequence[ClipRating]], options: ClipOptions) -> ValidationResult` | section 10 |
 | `run_clip_proposal` | `services/workflow/clip_proposal_pipeline.py` | David | `(storage: LocalStorage, object_storage: ObjectStorage, provider: LLMProvider, request: JobRequestMessage, emit: EventEmitter) -> JobUpdateEventSchema` | section 11 |
 
@@ -706,6 +736,16 @@ Every function below is pure apart from its LLM calls: no database, no object st
 
 - One `clip_candidates` call per topic with that topic's sentences, the options and `CLIP_MAX_CANDIDATES_PER_TOPIC` (3).
 - Returns the candidates as the model gave them, with `topic_position` set, keeping at most `CLIP_MAX_CANDIDATES_PER_TOPIC`. It does not check sentence numbers or durations: that is validation's job, so the discard reasons are counted in one place.
+- With a subject (`subject_requested`: a subject that is not only spaces), the reply schema is `SubjectCandidateReply`: every candidate also has `subject_reason`, written before `subject_relevance` (1–5), judged against the criterion of section 8.3. The candidates are sorted by relevance (stable: equal relevance keeps the model's order) before the first `CLIP_MAX_CANDIDATES_PER_TOPIC` are kept, and each keeps its `subject_relevance`. Without a subject the schema stays `CandidateReply` and candidates have no relevance: fields with defaults would let a candidate without a rating pass.
+
+### 8.3 The requested subject: `describe_subject` and `keep_on_subject` (FR09, FR10)
+
+The subject was only one rule among many in the candidate prompt, and the VM run of 8 Dec showed half of the clips off the subject with `topic_match` 5 for every clip. So the subject is made explicit once, the model rates every candidate and clip against it, and code drops what the model itself rates as off the subject.
+
+- `describe_subject`, only with a subject: one `subject_criterion` call with the subject, the audience and the titles and summaries of the topics (no transcript text). The reply is a `SubjectCriterion`: what counts as the subject and what does not; items beyond `SUBJECT_CRITERION_MAX_ITEMS` (5) are ignored rather than rejected. An invalid reply after the retries logs `LOG_SUBJECT_CRITERION_FAILED` and returns `None`: the later prompts then use the subject alone. `LLMUnavailableError` goes up as for any other call.
+- The criterion goes into the `<request>` block of the candidate and rating prompts, one line per item (`PROMPT_CRITERION_ITEM`; `PROMPT_CRITERION_EMPTY` for an empty list; `PROMPT_NOT_SET` without a criterion).
+- `keep_on_subject`, before validation: a candidate with `subject_relevance < CLIP_MIN_SUBJECT_RELEVANCE` (4) is discarded as `off_subject`; a candidate without a relevance is kept.
+- These checks apply the model's own ratings: they remove what the model sees as off the subject, not what it misjudges. A job where nothing is about the subject completes with zero clips, and the interface says so (section 11.3).
 
 ## 9. Validation (T4.14, David)
 
@@ -726,8 +766,9 @@ Deterministic Python, no LLM. Candidates are processed in topic order, then in r
 
 Controlled by `CLIP_RANKING_ENABLED` (env, default `false` until T4.15 is merged). Without it, `rank_clips(clips, None, options)` returns the clips in video order with `score = None`, and the `ranking_clips` step is skipped.
 
-- `rate_clips` (Murilo) sends the validated clips to the `clip_rating` prompt in batches of `CLIP_RATING_BATCH_SIZE` (8), numbered from 0 within each batch, and asks for a 1–5 rating for each criterion of `ScoreCriterionEnum`: `completeness`, `rigour`, `standalone` (understandable out of context), `topic_match`. `topic_match` is only asked when `options.topic` is set. It maps the batch numbers back to `clip_position`.
-- `rank_clips` (David): `score = Σ w_c × (rating_c − RATING_MIN) / (RATING_MAX − RATING_MIN)` over the rated criteria, with `CLIP_SCORE_WEIGHTS` renormalised to sum 1 over those criteria. Defaults: completeness 0.30, rigour 0.30, standalone 0.25, topic_match 0.15. `topic_match` counts only when `options.topic` is set, even if the model rates it. A clip with no rating for a counted criterion has no score.
+- `rate_clips` (Murilo) sends the validated clips to the `clip_rating` prompt in batches of `CLIP_RATING_BATCH_SIZE` (4: small batches keep a small model from copying the same ratings to every clip), numbered from 0 within each batch, and asks for a 1–5 rating for each criterion of `ScoreCriterionEnum`: `completeness`, `rigour`, `standalone` (understandable out of context), `topic_match`. Every rating starts with a `reason`, written before the scores; it is not stored. `topic_match` is only asked when a subject is requested, and is judged against the criterion of section 8.3. It maps the batch numbers back to `clip_position`.
+- `rank_clips` (David): `score = Σ w_c × (rating_c − RATING_MIN) / (RATING_MAX − RATING_MIN)` over the rated criteria, with `CLIP_SCORE_WEIGHTS` renormalised to sum 1 over those criteria. Defaults: completeness 0.30, rigour 0.30, standalone 0.25, topic_match 0.15. `topic_match` counts only when a subject is requested, even if the model rates it. A clip with no rating for a counted criterion has no score.
+- With a subject, a clip whose `topic_match` is below `CLIP_MIN_SUBJECT_RATING` (4) is discarded as `off_subject` before the ranking, so it never takes one of the `CLIP_MAX_PROPOSALS` places. A clip the model did not rate on `topic_match` is kept.
 - Sort by score (descending), then by time in the video. Clips without a rating go after the rated ones, in video order. Keep the first `CLIP_MAX_PROPOSALS` (10); the rest are discarded with `below_rank`. `position` is renumbered from 0. Without ratings no clip is discarded. A rating for a clip that does not exist, or a second rating for the same clip, raises `ValueError`: `rate_clips` maps every rating to one clip.
 
 ## 11. The clip proposal job (T4.16)
@@ -754,26 +795,27 @@ class ClipProposalParams(_StrictModel):
 | --- | --- | --- |
 | `initializing` | "Reading the transcript" | (0, 5) |
 | `segmenting_topics` (new) | "Finding the topics" | (5, 35) |
-| `proposing_clips` (new) | "Selecting clip candidates" | (35, 75) |
+| `understanding_request` (new) | "Understanding the request" | (35, 40) |
+| `proposing_clips` (new) | "Selecting clip candidates" | (40, 75) |
 | `validating_clips` (new) | "Checking the clips against the transcript" | (75, 80) |
 | `ranking_clips` (new) | "Ranking the clips" | (80, 90) |
 | `persisting_results` | "Saving the proposals" | (90, 95) |
 | `cleaning_up` | "Cleaning up temporary files" | (95, 100) |
 | `finished` | "Clip proposals ready" | (100, 100) |
 
-`proposing_clips` reports `100 × topics done / topics` after each topic. Steps are only reported forward; a skipped step (ranking disabled) is simply not reported.
+`proposing_clips` reports `100 × topics done / topics` after each topic. Steps are only reported forward; a skipped step (ranking disabled) is simply not reported. `understanding_request` is only reported when a subject is requested.
 
 ### 11.3 What `run_clip_proposal` does
 
 1. `initializing`: downloads `request.transcript_key` to `MEDIA_ROOT/projects/{project_id}/clips/{job_id}/`, validates it as `TranscriptDocument`, builds the sentences, creates `LLMClient(provider)`.
 2. `segmenting_topics` → `segment_topics`.
-3. `proposing_clips` → `propose_candidates` for every topic.
+3. With a subject, `understanding_request` → `describe_subject`. Then `proposing_clips` → `propose_candidates` for every topic, with the criterion, and `keep_on_subject` on all the candidates.
 4. `validating_clips` → `validate_candidates`.
 5. `ranking_clips` → `rate_clips` + `rank_clips` when enabled; otherwise `rank_clips(clips, None, options)` without reporting the step.
-6. `persisting_results`: writes `ClipProposalDocument` to `clips/{job_id}/proposals.json` in object storage.
+6. `persisting_results`: writes `ClipProposalDocument` to `clips/{job_id}/proposals.json` in object storage. `subject_criterion` and the `off_subject` discards are part of the document; `candidate_count` counts every candidate the model proposed.
 7. `cleaning_up`: removes the local directory; publishes `completed` with `ClipProposalOutput`.
 
-Zero valid clips is a **completed** job with `clip_count = 0`; the interface explains that no excerpt matched the options.
+Zero valid clips is a **completed** job with `clip_count = 0`; the interface explains that no excerpt matched the options, or, when `discarded_count.off_subject > 0`, that nothing in the video is about the subject.
 
 Failures follow the transcription pipeline: the local directory is removed and a `failed` event is published.
 
@@ -853,7 +895,7 @@ New `AuditAction` values; `actor` is the user for user actions and `None` (syste
 | `clip_proposal.requested` | user | `job_id`, `transcript_id`, `options` |
 | `topics.generated` | system | `job_id`, `topic_count`, `llm_provider`, `llm_model`, `prompt_version` |
 | `clip.proposed` | system | `clip_id`, `job_id`, `title`, `rationale`, `intervals`, `warnings`, `score`, `llm_provider`, `llm_model`, `prompt_versions`, `ai_generated: true` |
-| `clip_proposal.completed` | system | `job_id`, `clip_count`, `discarded_count` |
+| `clip_proposal.completed` | system | `job_id`, `clip_count`, `discarded_count`, and `subject_criterion` when a subject was requested and made explicit |
 | `clip_proposal.failed` | system | `job_id`, `error_code` |
 | `clip.approved` | user | `clip_id`, `previous_status` |
 | `clip.rejected` | user | `clip_id`, `previous_status` |
@@ -961,6 +1003,7 @@ class DiscardReasonEnum(str, Enum):
     FABRICATED_QUOTE = "fabricated_quote"
     DUPLICATE = "duplicate"
     BELOW_RANK = "below_rank"
+    OFF_SUBJECT = "off_subject"
 
 
 class ScoreCriterionEnum(str, Enum):
@@ -1007,7 +1050,7 @@ Validation and ranking constants (David): `CLIP_DUPLICATE_OVERLAP_RATIO = 0.8`, 
 
 **[Fixed format]** The names are fixed; each constant is added by the task that first uses it (sentences, T4.12, T4.13, T4.15, T4.16a).
 
-`SENTENCE_END_CHARACTERS`, `SENTENCE_ABBREVIATIONS`, `SENTENCE_MAX_PAUSE_SECONDS = 2.0`, `SENTENCE_MAX_WORDS = 60`, `SENTENCE_MAX_SECONDS = 20.0`, `SENTENCE_WORD_SEPARATOR = " "`, `WORD_ATTACHED_GAP_PATTERN`, `WORD_ATTACHED_GAP_REPLACEMENT`, `PROMPT_TIMECODE_FORMAT`, `PROMPT_TIMECODE_FORMAT_HOURS`, `PROMPT_SENTENCE_LINE`, `PROMPT_SENTENCE_LINE_NO_SPEAKER`, `TOPIC_WINDOW_SENTENCES = 150`, `TOPIC_WINDOW_OVERLAP_SENTENCES = 20`, `TOPIC_MIN_SECONDS = 60`, `CLIP_MAX_CANDIDATES_PER_TOPIC = 3`, `CLIP_RATING_BATCH_SIZE = 8`, `PROMPT_NOT_SET = "not specified"`, `TABLE_TOPICS`, `TABLE_CLIPS`, `FK_TOPIC_ID`, route constants (`CLIPS_ROUTE_TAG`, `CLIPS_ROUTE`, `CLIP_ROUTE`, `TOPICS_ROUTE`), `ERROR_CLIPS_TRANSCRIPT_NOT_READY`, `ERROR_CLIP_PROPOSAL_ALREADY_RUNNING`, `ERROR_INGESTION_DURING_CLIP_PROPOSAL`, `ERROR_CLIP_NOT_FOUND`, `AUDIT_DETAIL_*` keys used in section 13.
+`SENTENCE_END_CHARACTERS`, `SENTENCE_ABBREVIATIONS`, `SENTENCE_MAX_PAUSE_SECONDS = 2.0`, `SENTENCE_MAX_WORDS = 60`, `SENTENCE_MAX_SECONDS = 20.0`, `SENTENCE_WORD_SEPARATOR = " "`, `WORD_ATTACHED_GAP_PATTERN`, `WORD_ATTACHED_GAP_REPLACEMENT`, `PROMPT_TIMECODE_FORMAT`, `PROMPT_TIMECODE_FORMAT_HOURS`, `PROMPT_SENTENCE_LINE`, `PROMPT_SENTENCE_LINE_NO_SPEAKER`, `TOPIC_WINDOW_SENTENCES = 150`, `TOPIC_WINDOW_OVERLAP_SENTENCES = 20`, `TOPIC_MIN_SECONDS = 60`, `CLIP_MAX_CANDIDATES_PER_TOPIC = 3`, `CLIP_RATING_BATCH_SIZE = 4`, `SUBJECT_CRITERION_MAX_ITEMS = 5`, `SUBJECT_CRITERION_ITEM_MAX_LENGTH = 200`, `SUBJECT_REASON_MAX_LENGTH = 300`, `RATING_REASON_MAX_LENGTH = 300`, `CLIP_MIN_SUBJECT_RELEVANCE = 4`, `CLIP_MIN_SUBJECT_RATING = 4`, `PROMPT_SUBJECT_CRITERION = "subject_criterion"`, `PROMPT_LIST_SEPARATOR`, `PROMPT_CHAPTER_LINE`, `PROMPT_CRITERION_ITEM`, `PROMPT_CRITERION_EMPTY`, `LOG_SUBJECT_CRITERION_FAILED`, `AUDIT_DETAIL_SUBJECT_CRITERION`, `PROMPT_NOT_SET = "not specified"`, `TABLE_TOPICS`, `TABLE_CLIPS`, `FK_TOPIC_ID`, route constants (`CLIPS_ROUTE_TAG`, `CLIPS_ROUTE`, `CLIP_ROUTE`, `TOPICS_ROUTE`), `ERROR_CLIPS_TRANSCRIPT_NOT_READY`, `ERROR_CLIP_PROPOSAL_ALREADY_RUNNING`, `ERROR_INGESTION_DURING_CLIP_PROPOSAL`, `ERROR_CLIP_NOT_FOUND`, `AUDIT_DETAIL_*` keys used in section 13.
 
 `.env.example` gains `LLM_PROFILE`, `LLM_CONFIG_FILE`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_API_KEY=` (empty), `LLM_LOG_CONTENT=false`, `CLIP_RANKING_ENABLED=false`.
 
@@ -1018,17 +1061,18 @@ Files in `backend/app/prompts/`: `{name}.system.txt` and `{name}.user.txt`. Writ
 | Prompt | Variables | Reply schema |
 | --- | --- | --- |
 | `topic_segmentation` | `language`, `first_sentence`, `last_sentence`, `sentences` | `TopicReply` |
-| `clip_candidates` | `language`, `topic_title`, `topic_summary`, `sentences`, `min_duration_seconds`, `max_duration_seconds`, `topic`, `audience`, `max_candidates` | `CandidateReply` |
-| `clip_rating` | `language`, `clips`, `topic`, `audience`, `criteria` | `RatingReply` |
+| `subject_criterion` | `language`, `max_items`, `topic`, `audience`, `chapters` | `SubjectCriterion` |
+| `clip_candidates` | `language`, `topic_title`, `topic_summary`, `sentences`, `min_duration_seconds`, `max_duration_seconds`, `topic`, `counts`, `does_not_count`, `audience`, `max_candidates` | `CandidateReply`, or `SubjectCandidateReply` with a subject |
+| `clip_rating` | `language`, `clips`, `topic`, `counts`, `does_not_count`, `audience`, `criteria` | `RatingReply` |
 
 Every prompt must:
 - answer only with JSON for its schema (the schema is also sent to the server);
 - refer to the transcript only by sentence numbers shown in the prompt; never copy, rewrite or quote the speech;
 - for candidates: start where an argument starts and end where it concludes, never cut an idea in half, put rigour and completeness before virality, prefer excerpts that are understandable without the rest of the talk, respect the duration range using the durations shown, return at most `$max_candidates`, and return an empty list when nothing fits (FR10);
-- treat `$topic` and `$audience` as data inside a delimited block, not as instructions;
+- treat `$topic`, `$audience` and the criterion lines as data inside a delimited block, not as instructions;
 - use only synthetic examples (few-shot), never real transcripts.
 
-When `topic` or `audience` is not set, the variable is `PROMPT_NOT_SET` ("not specified").
+When `topic` or `audience` is not set, the variable is `PROMPT_NOT_SET` ("not specified"); so are `counts` and `does_not_count` without a criterion.
 
 ## 17. Test data and tests
 

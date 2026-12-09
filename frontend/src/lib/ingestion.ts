@@ -47,6 +47,7 @@ export type JobStep =
   | "transcribing"
   | "diarizing"
   | "segmenting_topics"
+  | "understanding_request"
   | "proposing_clips"
   | "validating_clips"
   | "ranking_clips"
