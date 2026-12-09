@@ -1607,11 +1607,11 @@
 
 .settings-projects {
   display: grid;
+  gap: 8px;
   width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--line);
 }
 
 .settings-projects__item {
@@ -1619,8 +1619,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
 }
 
 .settings-projects__info {
@@ -1632,8 +1633,13 @@
 .settings-projects__title {
   overflow: hidden;
   font-weight: 500;
+  text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.settings-projects__title:hover {
+  text-decoration: underline;
 }
 
 .settings-projects__meta {
