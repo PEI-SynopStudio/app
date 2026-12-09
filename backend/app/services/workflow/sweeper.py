@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import LOG_SWEEP_DONE, LOG_SWEEP_FAILED, LOG_SWEEP_PURGE_FAILED, get_settings
 from app.schemas.job import JobStatusResponseSchema
+from app.services.audit.audit import purge_expired_audit_entries
 from app.services.auth.auth import purge_expired_sessions
 from app.services.storage.object_storage import ObjectStorage, ObjectStorageError
 from app.services.video.uploads import purge_expired_uploads
@@ -15,10 +16,10 @@ from app.services.workflow.progress_hub import JobProgressHub
 logger = logging.getLogger(__name__)
 
 
-# Periodically close the jobs whose worker went silent, remove the uploads that were abandoned
-# and delete the sign-in sessions that expired.
+# Periodically close the jobs whose worker went silent, remove the uploads that were abandoned,
+# delete the sign-in sessions that expired and the audit entries past their 12 months.
 # Source: MS2 FR02 – Step 3 ('Ingestion Failed' with details); project plan decision 7 (no retries, periodic sweep);
-# MS3 §1.1.2 (session data kept only while needed).
+# MS3 §1.1.2 (session data kept only while needed); MS3 §1.4.3 (audit records kept for 12 months).
 async def run_periodic_sweep(
     session_factory: sessionmaker[Session], open_object_storage: Callable[[], ObjectStorage], hub: JobProgressHub
 ) -> None:
@@ -40,12 +41,13 @@ def sweep_once(
     with session_factory() as db:
         stalled = sweep_stalled_jobs(db)
         sessions = purge_expired_sessions(db)
+        audit_entries = purge_expired_audit_entries(db)
         # A storage outage must not hide the jobs just failed from the clients watching them.
         try:
             expired = purge_expired_uploads(db, open_object_storage())
         except ObjectStorageError:
             logger.exception(LOG_SWEEP_PURGE_FAILED)
             expired = 0
-    if stalled or expired or sessions:
-        logger.info(LOG_SWEEP_DONE, len(stalled), expired, sessions)
+    if stalled or expired or sessions or audit_entries:
+        logger.info(LOG_SWEEP_DONE, len(stalled), expired, sessions, audit_entries)
     return stalled

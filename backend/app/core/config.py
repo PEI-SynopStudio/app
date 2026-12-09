@@ -278,7 +278,9 @@ LOG_TRANSCRIPTION_NOT_STARTED = "Transcription of ingestion job %s not started: 
 LOG_TRANSCRIPTION_NO_VIDEO = "Ingestion job %s has no video left to transcribe; event ignored"
 LOG_TRIGGER_FAILED = "Media event of ingestion job %s could not be handled"
 ERROR_JOB_STALLED = "The job stopped reporting progress; please submit it again."
-LOG_SWEEP_DONE = "Sweep closed %d stalled job(s), %d abandoned upload(s), %d expired session(s)"
+LOG_SWEEP_DONE = (
+    "Sweep closed %d stalled job(s), %d abandoned upload(s), %d expired session(s), %d expired audit entry(ies)"
+)
 ERROR_JOB_QUEUED_STALLED = "The job never started processing; please submit it again."
 LOG_SWEEP_FAILED = "Periodic sweep failed"
 LOG_SWEEP_PURGE_FAILED = "Abandoned uploads could not be removed"
@@ -972,6 +974,9 @@ class AuditAction(str, Enum):
     JOB_CANCELLED = "job.cancelled"
 
 
+# How long audit entries are kept (MS3 §1.4.3). Must match interval '12 months' in migration 0002,
+# whose trigger refuses to delete younger entries.
+AUDIT_RETENTION_MONTHS = 12
 # Project fields copied to the audit log, which outlives the project (MS3 §1.4.3).
 AUDIT_PROJECT_FIELDS = {"title"}
 AUDIT_LICENCE_FIELDS = {"author", "license_type", "copyright_notice", "licence_confirmed", "authorship_confirmed"}
