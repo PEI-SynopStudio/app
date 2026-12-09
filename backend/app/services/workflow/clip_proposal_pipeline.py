@@ -30,6 +30,7 @@ from app.services.clips.candidates import propose_candidates
 from app.services.clips.ranking import rank_clips
 from app.services.clips.rating import rate_clips
 from app.services.clips.sentences import build_sentences
+from app.services.clips.subject import describe_subject, keep_on_subject, subject_requested
 from app.services.clips.topics import segment_topics
 from app.services.clips.validation import validate_candidates
 from app.services.llm.client import LLMClient
@@ -52,7 +53,8 @@ def run_clip_proposal(
     request: JobRequestMessage,
     emit: EventEmitter,
 ) -> JobUpdateEventSchema:
-    """With CLIP_RANKING_ENABLED off, clips keep video order and ranking_clips is not reported."""
+    """With CLIP_RANKING_ENABLED off, clips keep video order and ranking_clips is not reported. Without a subject,
+    understanding_request is not reported and no candidate is discarded as off_subject."""
     project_id = str(request.project_id)
     scratch = (CLIPS_DIR, str(request.job_id))
     options = request.parameters.options
@@ -83,35 +85,42 @@ def run_clip_proposal(
 
         topics = segment_topics(llm, sentences, document.language, advance(JobStepProcessingEnum.SEGMENTING_TOPICS))
 
+        criterion = None
+        if subject_requested(options):
+            advance(JobStepProcessingEnum.UNDERSTANDING_REQUEST)
+            criterion = describe_subject(llm, topics, options, document.language)
+
         report = advance(JobStepProcessingEnum.PROPOSING_CLIPS)
-        candidates: List[ClipCandidate] = []
+        proposed: List[ClipCandidate] = []
         for done, topic in enumerate(topics, start=1):
-            candidates += propose_candidates(llm, topic, sentences, options, document.language)
+            proposed += propose_candidates(llm, topic, sentences, options, document.language, criterion)
             report(PROGRESS_MAX * done / len(topics))
+        candidates, off_subject = keep_on_subject(proposed)
 
         advance(JobStepProcessingEnum.VALIDATING_CLIPS)
         validation = validate_candidates(candidates, sentences, topics, options)
         ratings = None
         if get_settings().clip_ranking_enabled:
             advance(JobStepProcessingEnum.RANKING_CLIPS)
-            ratings = rate_clips(llm, validation.clips, sentences, options, document.language)
+            ratings = rate_clips(llm, validation.clips, sentences, options, document.language, criterion)
         ranking = rank_clips(validation.clips, ratings, options)
 
         advance(JobStepProcessingEnum.PERSISTING_RESULTS)
         proposals = ClipProposalDocument(
             transcript_id=request.parameters.transcript_id,
             options=options,
+            subject_criterion=criterion,
             llm=llm.info,
             prompt_versions=_prompt_versions(llm),
             topics=topics,
             clips=ranking.clips,
-            discarded=validation.discarded + ranking.discarded,
+            discarded=off_subject + validation.discarded + ranking.discarded,
         )
         key = PurePosixPath(CLIPS_DIR, str(request.job_id), CLIP_PROPOSALS_FILE).as_posix()
         proposals_path = storage.path(project_id, *scratch, CLIP_PROPOSALS_FILE)
         proposals_path.write_text(proposals.model_dump_json())
         object_storage.put_file(project_id, key, proposals_path)
-        output = _build_output(llm, proposals, key, len(candidates))
+        output = _build_output(llm, proposals, key, len(proposed))
 
         advance(JobStepProcessingEnum.CLEANING_UP)
     except LLMUnavailableError:
