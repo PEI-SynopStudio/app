@@ -1,10 +1,11 @@
-from typing import List, Optional, Sequence
+from typing import List, Sequence
 
-from app.core.config import CLIP_MAX_CANDIDATES_PER_TOPIC, PROMPT_CLIP_CANDIDATES, PROMPT_NOT_SET
+from app.core.config import CLIP_MAX_CANDIDATES_PER_TOPIC, PROMPT_CLIP_CANDIDATES
 from app.schemas.clips import CandidateReply, ClipCandidate, ClipOptions, Sentence, Topic
 from app.services.clips.sentences import format_sentences
+from app.services.clips.subject import prompt_option
 from app.services.llm.client import LLMClient
-from app.services.llm.prompts import Prompt, clean_user_text, render_prompt
+from app.services.llm.prompts import Prompt, render_prompt
 
 
 def propose_candidates(
@@ -30,8 +31,3 @@ def _prompt(topic: Topic, sentences: Sequence[Sentence], options: ClipOptions, l
         audience=prompt_option(options.audience),
         max_candidates=str(CLIP_MAX_CANDIDATES_PER_TOPIC),
     )
-
-
-def prompt_option(text: Optional[str]) -> str:
-    cleaned = clean_user_text(text) if text else ""
-    return cleaned or PROMPT_NOT_SET

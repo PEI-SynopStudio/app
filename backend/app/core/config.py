@@ -1260,7 +1260,12 @@ PROMPT_NOT_SET = "not specified"
 # A candidate or clip rated below these on the requested subject is discarded as off_subject (FR09, FR10).
 CLIP_MIN_SUBJECT_RELEVANCE = 4
 CLIP_MIN_SUBJECT_RATING = 4
-LOG_SUBJECT_CRITERION_FAILED = "Subject criterion unavailable for job %s; the prompts use the subject alone"
+LOG_SUBJECT_CRITERION_FAILED = "Subject criterion unavailable after its retries; the prompts use the subject alone"
+# How the chapters and the criterion are written in the prompts: one line each.
+PROMPT_LIST_SEPARATOR = "\n"
+PROMPT_CHAPTER_LINE = "- {title}: {summary}"
+PROMPT_CRITERION_ITEM = "- {item}"
+PROMPT_CRITERION_EMPTY = "- (none)"
 # Small batches keep a small model from copying the same ratings to every clip.
 CLIP_RATING_BATCH_SIZE = 4
 PROMPT_CLIP_HEADER = "Clip {number} ({duration} s):"

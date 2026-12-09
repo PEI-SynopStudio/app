@@ -14,8 +14,8 @@ from app.core.config import (
     ScoreCriterionEnum,
 )
 from app.schemas.clips import ClipOptions, ClipProposal, ClipRating, RatingReply, Sentence
-from app.services.clips.candidates import prompt_option
 from app.services.clips.sentences import format_sentences
+from app.services.clips.subject import prompt_option
 from app.services.llm.client import LLMClient
 from app.services.llm.prompts import Prompt, render_prompt
 
