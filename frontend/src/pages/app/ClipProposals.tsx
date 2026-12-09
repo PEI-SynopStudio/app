@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ClipJobProgress } from "../../components/ClipJobProgress";
+import { ClipRenderPanel } from "../../components/ClipRenderPanel";
 import { IconArrowLeft } from "../../components/Icons";
 import { ProposalCard } from "../../components/ProposalCard";
 import { ProposalPlayer, type PlayRequest } from "../../components/ProposalPlayer";
 import { StatusPanel } from "../../components/StatusPanel";
 import { usePageEnter } from "../../hooks/useMotion";
+import { useClipRenders } from "../../hooks/useClipRenders";
 import { useProjectJob } from "../../hooks/useProjectJob";
 import { ApiError, HTTP_STATUS } from "../../lib/api";
 import { clipJobErrorMessage, reviewErrorMessage } from "../../lib/clipErrors";
 import {
   CLIP_JOB_TYPE,
+  clipJobResult,
   isJobActive,
   readClips,
   reviewClip,
@@ -32,12 +35,14 @@ const MESSAGES = {
   loadFailed: "The clips couldn't be loaded. Check your connection and try again.",
   title: "Clip proposals",
   subtitle:
-    "Play each clip, check where it comes from in the original, then approve or reject it. Nothing is rendered until you approve it.",
+    "Play each clip, check where it comes from in the original, then approve or reject it. Approving a clip makes its 16:9 and 9:16 video files; nothing is rendered before.",
   generate: "Generate clips",
   generateAgain: "Generate again",
   tryAgain: "Try again",
   empty: "No clips yet. Choose the durations, subject and format, and the AI proposes clips for you to review.",
   emptyGenerating: "The proposals show up here as soon as the AI finishes.",
+  noneOnSubject: "Nothing in the video is about your subject. Try a broader subject, or generate without one.",
+  noneFound: "No excerpt matched the options. Try other durations or a broader subject.",
   failedTitle: "Generating the clips failed",
   cancelledTitle: "The clip generation was cancelled",
   aiNotice:
@@ -148,6 +153,12 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
   const job = useProjectJob(project.id, CLIP_JOB_TYPE, list.job);
   const active = job !== null && isJobActive(job);
   const options = requestedOptions(clips, list.job);
+  const emptyResult = emptyResultMessage(job);
+  const approvedIds = useMemo(
+    () => clips.filter((clip) => clip.status === "approved").map((clip) => clip.id),
+    [clips],
+  );
+  const renders = useClipRenders(project.id, approvedIds);
 
   usePageEnter(pageRef);
 
@@ -176,14 +187,19 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
     playerRef.current?.scrollIntoView({ block: "nearest", behavior });
   }
 
-  // Approve or reject a proposal; the backend records it in the audit log.
-  // Source: MS2 FR15, FR18; docs/llm-contract.md section 12 (PATCH /projects/{id}/clips/{clip_id}).
+  // Approve or reject a proposal; the backend records it in the audit log. An approved clip is rendered at once;
+  // a clip that stops being approved loses its files on the server.
+  // Source: MS2 FR15, FR17, FR18; docs/llm-contract.md section 12 (PATCH /projects/{id}/clips/{clip_id}).
   function review(clip: Clip, status: ClipReview) {
     setReviewing((current) => new Set(current).add(clip.id));
     setErrors((current) => withoutKey(current, clip.id));
     reviewClip(project.id, clip.id, status)
       .then(
-        (saved) => setClips((current) => current.map((item) => (item.id === saved.id ? saved : item))),
+        (saved) => {
+          setClips((current) => current.map((item) => (item.id === saved.id ? saved : item)));
+          if (saved.status === "approved") renders.start(saved.id);
+          else if (clip.status === "approved") renders.forget(saved.id);
+        },
         (error: unknown) => setErrors((current) => ({ ...current, [clip.id]: reviewErrorMessage(error) })),
       )
       .finally(() => setReviewing((current) => withoutItem(current, clip.id)));
@@ -212,7 +228,7 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
 
       {clips.length === 0 ? (
         <div className="empty" data-enter>
-          <p>{active ? MESSAGES.emptyGenerating : MESSAGES.empty}</p>
+          <p>{active ? MESSAGES.emptyGenerating : (emptyResult ?? MESSAGES.empty)}</p>
           {!active && (
             <Link to={clipSettingsPath(project.id)} className="btn btn--primary btn--sm">
               {MESSAGES.generate}
@@ -222,6 +238,7 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
       ) : (
         <>
           <div className="proposals__intro" data-enter>
+            {emptyResult && <p className="proposals__request">{emptyResult}</p>}
             {options && <p className="proposals__request">{describeOptions(options)}</p>}
             <p className="source__notice">{MESSAGES.aiNotice}</p>
             <div className="toolbar">
@@ -264,6 +281,18 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
                       onPlay={play}
                       onViewOriginal={viewOriginal}
                       onReview={review}
+                      renderFooter={
+                        clip.status === "approved"
+                          ? (titleId) => (
+                              <ClipRenderPanel
+                                state={renders.renders[clip.id]}
+                                titleId={titleId}
+                                onRender={() => renders.start(clip.id)}
+                                onReload={() => renders.refresh(clip.id)}
+                              />
+                            )
+                          : undefined
+                      }
                     />
                   </li>
                 ))}
@@ -305,6 +334,14 @@ function JobBanner({ projectId, job }: JobBannerProps) {
 function requestedOptions(clips: Clip[], job: Job | null): ClipOptions | null {
   const latest = clips.find((clip) => clip.job_id === job?.job_id) ?? clips[0];
   return latest?.options ?? null;
+}
+
+// The last generation completed without clips: say whether the subject is why.
+// Source: docs/llm-contract.md section 11.3 (zero clips is a completed job).
+function emptyResultMessage(job: Job | null): string | null {
+  const result = clipJobResult(job);
+  if (result === null || result.clipCount > 0) return null;
+  return result.offSubjectCount > 0 ? MESSAGES.noneOnSubject : MESSAGES.noneFound;
 }
 
 function describeOptions(options: ClipOptions): string {

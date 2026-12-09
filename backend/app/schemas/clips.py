@@ -22,8 +22,11 @@ from app.core.config import (
     FIRST_POSITION,
     RATING_MAX,
     RATING_MIN,
+    RATING_REASON_MAX_LENGTH,
     SCORE_MAX,
     SCORE_MIN,
+    SUBJECT_CRITERION_ITEM_MAX_LENGTH,
+    SUBJECT_REASON_MAX_LENGTH,
     AspectRatioEnum,
     ClipWarningEnum,
     DiscardReasonEnum,
@@ -94,6 +97,16 @@ class TopicReply(BaseModel):
     topics: List[TopicDraft] = Field(min_length=1)
 
 
+CriterionItem = Annotated[str, Field(min_length=1, max_length=SUBJECT_CRITERION_ITEM_MAX_LENGTH)]
+
+
+class SubjectCriterion(BaseModel):
+    """The requested subject made explicit, once per job; also stored in proposals.json (FR18)."""
+
+    counts: List[CriterionItem] = Field(min_length=1)
+    does_not_count: List[CriterionItem]
+
+
 class CandidateDraft(BaseModel):
     ranges: List[SentenceRange] = Field(min_length=1, max_length=CLIP_MAX_RANGES)
     title: str = Field(min_length=1, max_length=CLIP_TITLE_MAX_LENGTH)
@@ -104,8 +117,24 @@ class CandidateReply(BaseModel):
     candidates: List[CandidateDraft]  # empty when the topic has no good excerpt
 
 
+class SubjectCandidateDraft(BaseModel):
+    """A candidate when a subject is requested. The reason comes before the rating: the model judges the excerpt
+    against the criterion before it rates it."""
+
+    ranges: List[SentenceRange] = Field(min_length=1, max_length=CLIP_MAX_RANGES)
+    subject_reason: str = Field(min_length=1, max_length=SUBJECT_REASON_MAX_LENGTH)
+    subject_relevance: Rating
+    title: str = Field(min_length=1, max_length=CLIP_TITLE_MAX_LENGTH)
+    rationale: str = Field(min_length=1, max_length=CLIP_RATIONALE_MAX_LENGTH)
+
+
+class SubjectCandidateReply(BaseModel):
+    candidates: List[SubjectCandidateDraft]  # empty when the topic is not about the subject
+
+
 class RatingDraft(BaseModel):
     clip: Position  # number of the clip in the list sent to the model
+    reason: str = Field(min_length=1, max_length=RATING_REASON_MAX_LENGTH)  # written before the scores
     scores: Dict[ScoreCriterionEnum, Rating]
 
 
@@ -131,6 +160,7 @@ class ClipCandidate(BaseModel):
     ranges: List[SentenceRange]
     title: str
     rationale: str
+    subject_relevance: Optional[Rating] = None  # only when a subject is requested
 
 
 class SourceInterval(BaseModel):
@@ -184,6 +214,7 @@ class ClipProposalDocument(BaseModel):
     ai_generated: Literal[True] = True
     transcript_id: uuid.UUID
     options: ClipOptions
+    subject_criterion: Optional[SubjectCriterion] = None  # None without a subject, or when it could not be written
     llm: LLMInfo
     prompt_versions: Dict[str, str]
     topics: List[Topic]

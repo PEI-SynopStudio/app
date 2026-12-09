@@ -25,6 +25,7 @@ from app.services.storage.object_storage import ObjectStorage
 from app.services.transcripts.transcripts import TranscriptNotFoundError, read_transcript
 from app.services.workflow.dispatcher import JobDispatcher
 from app.services.workflow.jobs import latest_clip_proposal_job
+from app.services.workflow.render_results import discard_clip_render
 from app.services.workflow.submission import submit_clip_proposal
 
 
@@ -71,11 +72,19 @@ def get_clip(db: Session, project_id: str, clip_id: str) -> ClipResponse:
 
 
 def review_clip(
-    db: Session, project_id: str, clip_id: str, update: ClipStatusUpdate, actor: Optional[User] = None
+    db: Session,
+    object_storage: ObjectStorage,
+    project_id: str,
+    clip_id: str,
+    update: ClipStatusUpdate,
+    actor: Optional[User] = None,
 ) -> ClipResponse:
+    """A clip that stops being approved loses its rendered files (FR15)."""
     project = get_project(db, project_id)
     clip = _find_clip(db, project, clip_id)
     if clip.status != update.status:
+        if clip.status == ClipStatusEnum.APPROVED:
+            discard_clip_render(db, object_storage, clip, actor)
         record_audit(
             db,
             project.id,

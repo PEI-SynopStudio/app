@@ -1856,6 +1856,42 @@
   gap: 8px;
 }
 
+/* Video files of an approved clip (FR17): one player and download per format. */
+.proposal__render {
+  display: grid;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.proposal__files {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proposal__file {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin: 0;
+}
+
+.proposal__file video {
+  width: 100%;
+  max-height: 320px;
+  border-radius: var(--radius);
+  background: var(--fill-strong);
+}
+
+.proposal__file figcaption {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
 /* Review status of a clip: the accent dot marks what still needs the user. */
 .badge--clip-proposed::before {
   background: var(--c-accent);

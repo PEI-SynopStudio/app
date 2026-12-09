@@ -43,6 +43,29 @@ export function isJobActive(job: Job): boolean {
   return ACTIVE_JOB_STATUSES.includes(job.status);
 }
 
+// A discard reason of ClipProposalOutput.discarded_count (DiscardReasonEnum.OFF_SUBJECT).
+const OFF_SUBJECT = "off_subject";
+
+/** What a completed clip proposal job found (ClipProposalOutput): how many clips, and how many excerpts the AI left
+ * out because they were not about the requested subject. */
+export interface ClipJobResult {
+  clipCount: number;
+  offSubjectCount: number;
+}
+
+/** The result of a completed clip proposal job; null while it runs, after a failure or a cancellation, or when its
+ * output can't be read. */
+export function clipJobResult(job: Job | null): ClipJobResult | null {
+  if (job?.status !== "completed" || job.output === null) return null;
+  const { clip_count: clipCount, discarded_count: discarded } = job.output as {
+    clip_count?: unknown;
+    discarded_count?: Record<string, unknown>;
+  };
+  if (typeof clipCount !== "number") return null;
+  const offSubject = discarded?.[OFF_SUBJECT];
+  return { clipCount, offSubjectCount: typeof offSubject === "number" ? offSubject : 0 };
+}
+
 /** Only approved clips are rendered or exported (FR15). */
 export type ClipStatus = "proposed" | "approved" | "rejected";
 /** What the user decides about a proposal (ClipStatusUpdate). */

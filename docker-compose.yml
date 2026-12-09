@@ -163,6 +163,24 @@ services:
       seaweedfs:
         condition: service_healthy
 
+  render-worker:
+    build: ./backend
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://pei:pei@rabbitmq:5672/}
+      S3_ACCESS_KEY: ${SEAWEEDFS_ACCESS_KEY:-pei}
+      S3_SECRET_KEY: ${SEAWEEDFS_SECRET_KEY:-pei}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - ./backend:/app
+      - media_data:/data/media
+    command: python -m app.workers.render_worker
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+
   ollama:
     image: ollama/ollama:0.40.18
     volumes:

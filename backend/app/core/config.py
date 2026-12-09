@@ -522,6 +522,7 @@ class JobTypeEnum(str, Enum):
     INGESTION = "ingestion"
     TRANSCRIPTION = "transcription"
     CLIP_PROPOSAL = "clip_proposal"
+    CLIP_RENDER = "clip_render"
 
 
 class JobStatusEnum(str, Enum):
@@ -544,9 +545,11 @@ class JobStepProcessingEnum(str, Enum):
     TRANSCRIBING = "transcribing"
     DIARIZING = "diarizing"  # who spoke when
     SEGMENTING_TOPICS = "segmenting_topics"
+    UNDERSTANDING_REQUEST = "understanding_request"  # turning the requested subject into a criterion
     PROPOSING_CLIPS = "proposing_clips"
     VALIDATING_CLIPS = "validating_clips"  # no LLM: sentence numbers become exact word times
     RANKING_CLIPS = "ranking_clips"
+    RENDERING_CLIP = "rendering_clip"  # cutting the approved clip and encoding its video files
     PERSISTING_RESULTS = "persisting_results"  # sending artefacts to storage and the database
     CLEANING_UP = "cleaning_up"  # removing temporary files
     FINISHED = "finished"
@@ -626,12 +629,21 @@ JOB_STEP_MESSAGES = {
     JobTypeEnum.CLIP_PROPOSAL: {
         JobStepProcessingEnum.INITIALIZING: "Reading the transcript",
         JobStepProcessingEnum.SEGMENTING_TOPICS: "Finding the topics",
+        JobStepProcessingEnum.UNDERSTANDING_REQUEST: "Understanding the request",
         JobStepProcessingEnum.PROPOSING_CLIPS: "Selecting clip candidates",
         JobStepProcessingEnum.VALIDATING_CLIPS: "Checking the clips against the transcript",
         JobStepProcessingEnum.RANKING_CLIPS: "Ranking the clips",
         JobStepProcessingEnum.PERSISTING_RESULTS: "Saving the proposals",
         JobStepProcessingEnum.CLEANING_UP: "Cleaning up temporary files",
         JobStepProcessingEnum.FINISHED: "Clip proposals ready",
+    },
+    JobTypeEnum.CLIP_RENDER: {
+        JobStepProcessingEnum.INITIALIZING: "Preparing the render",
+        JobStepProcessingEnum.DOWNLOADING_MEDIA: "Reading the original video",
+        JobStepProcessingEnum.RENDERING_CLIP: "Rendering the clip",
+        JobStepProcessingEnum.PERSISTING_RESULTS: "Saving the video files",
+        JobStepProcessingEnum.CLEANING_UP: "Cleaning up temporary files",
+        JobStepProcessingEnum.FINISHED: "Clip rendered",
     },
 }
 PROGRESS_DECIMALS = 2
@@ -662,11 +674,20 @@ JOB_STEP_WEIGHTS = {
     JobTypeEnum.CLIP_PROPOSAL: {
         JobStepProcessingEnum.INITIALIZING: (0.0, 5.0),
         JobStepProcessingEnum.SEGMENTING_TOPICS: (5.0, 35.0),
-        JobStepProcessingEnum.PROPOSING_CLIPS: (35.0, 75.0),
+        JobStepProcessingEnum.UNDERSTANDING_REQUEST: (35.0, 40.0),
+        JobStepProcessingEnum.PROPOSING_CLIPS: (40.0, 75.0),
         JobStepProcessingEnum.VALIDATING_CLIPS: (75.0, 80.0),
         JobStepProcessingEnum.RANKING_CLIPS: (80.0, 90.0),
         JobStepProcessingEnum.PERSISTING_RESULTS: (90.0, 95.0),
         JobStepProcessingEnum.CLEANING_UP: (95.0, 100.0),
+        JobStepProcessingEnum.FINISHED: (100.0, 100.0),
+    },
+    JobTypeEnum.CLIP_RENDER: {
+        JobStepProcessingEnum.INITIALIZING: (0.0, 2.0),
+        JobStepProcessingEnum.DOWNLOADING_MEDIA: (2.0, 15.0),
+        JobStepProcessingEnum.RENDERING_CLIP: (15.0, 90.0),
+        JobStepProcessingEnum.PERSISTING_RESULTS: (90.0, 98.0),
+        JobStepProcessingEnum.CLEANING_UP: (98.0, 100.0),
         JobStepProcessingEnum.FINISHED: (100.0, 100.0),
     },
 }
@@ -942,6 +963,10 @@ class AuditAction(str, Enum):
     CLIP_CREATED = "clip.created"
     CLIP_UPDATED = "clip.updated"
     CLIP_DELETED = "clip.deleted"
+    CLIP_RENDER_REQUESTED = "clip_render.requested"
+    CLIP_RENDER_COMPLETED = "clip_render.completed"
+    CLIP_RENDER_FAILED = "clip_render.failed"
+    CLIP_RENDER_DISCARDED = "clip_render.discarded"
     TRANSCRIPT_WORD_CORRECTED = "transcript.word_corrected"
     TRANSCRIPT_SPEAKER_RENAMED = "transcript.speaker_renamed"
 
@@ -1021,6 +1046,7 @@ class DiscardReasonEnum(str, Enum):
     FABRICATED_QUOTE = "fabricated_quote"
     DUPLICATE = "duplicate"
     BELOW_RANK = "below_rank"
+    OFF_SUBJECT = "off_subject"  # the model rated it as not about the requested subject
 
 
 class ScoreCriterionEnum(str, Enum):
@@ -1056,6 +1082,13 @@ CLIP_TITLE_MAX_LENGTH = 120
 CLIP_RATIONALE_MAX_LENGTH = 600
 CHAPTER_TITLE_MAX_LENGTH = 120
 CHAPTER_SUMMARY_MAX_LENGTH = 600
+# Criterion of a requested subject (docs/llm-contract.md section 8.2): what counts as the subject and what does not.
+# Items beyond the maximum are ignored rather than rejected, so a long reply costs no retry.
+SUBJECT_CRITERION_MAX_ITEMS = 5
+SUBJECT_CRITERION_ITEM_MAX_LENGTH = 200
+# Reasons the model writes before a rating, so it reads the excerpt before it rates it.
+SUBJECT_REASON_MAX_LENGTH = 300
+RATING_REASON_MAX_LENGTH = 300
 # Most separate parts of the original one proposed clip may join.
 CLIP_MAX_RANGES = 3
 RATING_MIN = 1
@@ -1070,6 +1103,7 @@ CLIP_PROPOSALS_FILE = "proposals.json"
 PROMPT_TOPIC_SEGMENTATION = "topic_segmentation"
 PROMPT_CLIP_CANDIDATES = "clip_candidates"
 PROMPT_CLIP_RATING = "clip_rating"
+PROMPT_SUBJECT_CRITERION = "subject_criterion"
 PROMPT_CLIP_METADATA = "clip_metadata"  # reserved for T4.23
 
 
@@ -1223,7 +1257,17 @@ TOPIC_MIN_SECONDS = 60
 ERROR_TOPICS_NO_SENTENCES = "The transcript has no sentences to split into topics."
 CLIP_MAX_CANDIDATES_PER_TOPIC = 3
 PROMPT_NOT_SET = "not specified"
-CLIP_RATING_BATCH_SIZE = 8
+# A candidate or clip rated below these on the requested subject is discarded as off_subject (FR09, FR10).
+CLIP_MIN_SUBJECT_RELEVANCE = 4
+CLIP_MIN_SUBJECT_RATING = 4
+LOG_SUBJECT_CRITERION_FAILED = "Subject criterion unavailable after its retries; the prompts use the subject alone"
+# How the chapters and the criterion are written in the prompts: one line each.
+PROMPT_LIST_SEPARATOR = "\n"
+PROMPT_CHAPTER_LINE = "- {title}: {summary}"
+PROMPT_CRITERION_ITEM = "- {item}"
+PROMPT_CRITERION_EMPTY = "- (none)"
+# Small batches keep a small model from copying the same ratings to every clip.
+CLIP_RATING_BATCH_SIZE = 4
 PROMPT_CLIP_HEADER = "Clip {number} ({duration} s):"
 PROMPT_CLIP_CUT = "\n(the clip skips part of the talk here)\n"
 PROMPT_CLIP_SEPARATOR = "\n\n"
@@ -1248,6 +1292,7 @@ AUDIT_DETAIL_LLM_MODEL = "llm_model"
 AUDIT_DETAIL_PROMPT_VERSION = "prompt_version"
 AUDIT_DETAIL_PROMPT_VERSIONS = "prompt_versions"
 AUDIT_DETAIL_AI_GENERATED = "ai_generated"
+AUDIT_DETAIL_SUBJECT_CRITERION = "subject_criterion"
 AUDIT_CLIP_PROPOSED_FIELDS = {"title", "rationale", "intervals", "warnings", "score"}
 AUDIT_CLIP_PROPOSAL_COMPLETED_FIELDS = {"clip_count", "discarded_count"}
 REPLACEABLE_CLIP_STATUSES = (ClipStatusEnum.PROPOSED, ClipStatusEnum.REJECTED)
@@ -1258,6 +1303,82 @@ CLIP_REVIEW_AUDIT_ACTIONS = {
     ClipStatusEnum.REJECTED: AuditAction.CLIP_REJECTED,
 }
 
+
+# --- Clip rendering (T4.21; FR15, FR17) ---
+ERROR_RENDER_PART_ORDER = "Invalid render part: end ({end:.3f} s) must be after start ({start:.3f} s)."
+ERROR_RENDER_PARTS_MISMATCH = "A render needs one part per clip interval, in the same order, each containing its interval."
+# Output files: H.264 + AAC MP4 for social media; centre crop then scale (FR14 reframing is a centre crop in the MVP).
+RENDER_CONTAINER = "mp4"
+RENDER_MUXER_OPTIONS = {"movflags": "+faststart"}
+RENDER_VIDEO_CODEC = "libx264"
+RENDER_PIXEL_FORMAT = "yuv420p"
+RENDER_VIDEO_OPTIONS = {"preset": "veryfast", "crf": "20", "maxrate": "8M", "bufsize": "16M"}
+RENDER_KEYFRAME_INTERVAL_SECONDS = 2
+# The output keeps the source frame rate up to this cap; a source without one gets the default.
+RENDER_MAX_FRAME_RATE = 60
+RENDER_DEFAULT_FRAME_RATE = 30
+RENDER_FRAME_RATE_MAX_DENOMINATOR = 1001
+RENDER_AUDIO_CODEC = "aac"
+RENDER_AUDIO_BITRATE = 192_000
+RENDER_AUDIO_SAMPLE_RATE = 48_000
+RENDER_AUDIO_LAYOUT = "stereo"
+# Audio is cut as planar float samples at the source rate, so the cut needs no resampling.
+RENDER_WORK_AUDIO_FORMAT = "fltp"
+RENDER_WORK_AUDIO_DTYPE = "float32"
+# Fade at both ends of every part, inside its padding: joins without clicks.
+RENDER_AUDIO_FADE_SECONDS = 0.01
+# Seek this far before a part, and further back while a stream still starts after it.
+RENDER_SEEK_MARGIN_SECONDS = 1
+RENDER_SEEK_MARGIN_GROWTH = 2
+# The crop leaves equal margins on both sides.
+RENDER_CENTRE_DIVISOR = 2
+RENDER_CROP_FILTER = "crop"
+RENDER_CROP_ARGS = "{width}:{height}:{x}:{y}"
+RENDER_SCALE_FILTER = "scale"
+RENDER_SCALE_ARGS = "{width}:{height}"
+RENDER_SAR_FILTER = "setsar"
+RENDER_SQUARE_PIXELS = "1"
+RENDER_FORMAT_FILTER = "format"
+RENDER_SINK_FILTER = "buffersink"
+ERROR_RENDER_FAILED = "Failed to render the clip: {details}"
+ERROR_RENDER_PART_OUTSIDE_SOURCE = "Render part starts at {start:.3f} s, after the end of the source ({end:.3f} s)."
+ERROR_RENDER_NO_VIDEO_FRAMES = "The source has no video frames for the render part that starts at {start:.3f} s."
+RENDERS_DIR = "renders"
+# The original is copied into the job's scratch directory under this name, with its own extension.
+RENDER_SOURCE_FILE = "source"
+RENDER_FILE_NAMES = {AspectRatioEnum.LANDSCAPE: "landscape.mp4", AspectRatioEnum.PORTRAIT: "portrait.mp4"}
+# Fixed output sizes (width, height), in the order the formats are listed in the job output.
+RENDER_SIZES = {AspectRatioEnum.LANDSCAPE: (1920, 1080), AspectRatioEnum.PORTRAIT: (1080, 1920)}
+ERROR_RENDER_SOURCE_KEY_MISSING = "The job has no source video to cut."
+ERROR_CLIP_RENDER_INTERNAL = "Unexpected error while rendering the clip; see the worker logs."
+LOG_CLIP_RENDER_FAILED = "Render failed for project %s"
+LOG_CLIP_RENDER_CANCELLED = "Render job %s cancelled; its files were removed"
+LOG_CLIP_RENDER_COMPLETED = "Render job %s: parts=%d, seconds=%.3f, files=%d"
+LOG_RENDER_DISCARD_FAILED = "Could not remove the stored files of render job %s"
+TABLE_CLIP_RENDERS = "clip_renders"
+FK_CLIP_ID = f"{TABLE_CLIPS}.id"
+# Silence kept around each part: at most this much, and at most this share of the pause to the next word
+# left out, so no sound of it is heard; the audio fades happen inside it.
+RENDER_PADDING_SECONDS = 0.1
+RENDER_PADDING_PAUSE_SHARE = 0.5
+RENDER_MIN_PADDING_SECONDS = 0.0
+ERROR_CLIP_NOT_APPROVED = "Clip {clip_id} is not approved; only approved clips are rendered."
+ERROR_CLIP_RENDER_ALREADY_RUNNING = "Clip {clip_id} is already being rendered."
+ERROR_INGESTION_DURING_RENDER = (
+    "The video of project {project_id} cannot be replaced while its clips are being rendered."
+)
+AUDIT_DETAIL_INTERVALS = "intervals"
+AUDIT_DETAIL_PARTS = "parts"
+AUDIT_DETAIL_KEYS = "keys"
+# Field of a stored RenderedFile that holds its object storage key.
+RENDER_FILE_KEY_FIELD = "key"
+AUDIT_CLIP_RENDER_COMPLETED_FIELDS = {"files", "parts"}
+RENDERS_ROUTE_TAG = "renders"
+CLIP_RENDER_ROUTE = "/{project_id}/clips/{clip_id}/render"
+# Rendered files get signed, temporary links like the proxy: one to play, one that downloads the file.
+RENDER_CONTENT_TYPE = "video/mp4"
+RENDER_DOWNLOAD_NAME = "clip-{number}-{file}"
+CONTENT_DISPOSITION_ATTACHMENT = 'attachment; filename="{name}"'
 
 # --- Transcript corrections (T4.9; FR18) ---
 TRANSCRIPT_WORD_ROUTE = "/{project_id}/transcript/words/{position}"

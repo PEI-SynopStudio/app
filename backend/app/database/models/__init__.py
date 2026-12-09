@@ -1,6 +1,7 @@
 from app.database.models.audio_track import AudioTrack
 from app.database.models.audit_log import AuditLog
 from app.database.models.clip import Clip
+from app.database.models.clip_render import ClipRender
 from app.database.models.job import Job
 from app.database.models.media_asset import MediaAsset
 from app.database.models.project import Project
@@ -15,6 +16,7 @@ __all__ = [
     "AuditLog",
     "AuthSession",
     "Clip",
+    "ClipRender",
     "Job",
     "MediaAsset",
     "Project",

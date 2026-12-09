@@ -105,7 +105,7 @@ Libraries come from the MS3 licence audit. Which worker uses each library is inf
 | Audio and Speech | Word-level transcription and speaker diarization | faster-whisper + CTranslate2, pyannote.audio |
 | AI and Summarization | Terminology refinement, topic segmentation, clip proposals with rationale, titles/descriptions/keywords | Qwen (open LLM; version as in MS3 report: "Qwen3.8") |
 | Highlight Scoring | Score segments for relevance (primary) and engagement (secondary) | **(to confirm)** |
-| Video Rendering and Reframing | Cut, reframe 16:9 → 9:16, burn styled captions and effects, export | PyAV (FFmpeg libraries) |
+| Video Rendering and Reframing | Cut, reframe 16:9 → 9:16, burn styled captions and effects, export. Built so far (`render-worker`, T4.21): cuts of approved clips into 16:9 and 9:16 MP4 (centre crop); captions (T4.22) and effects come later | PyAV (FFmpeg libraries) |
 
 ## 4. Main processing flow
 
@@ -126,7 +126,7 @@ Libraries come from the MS3 licence audit. Which worker uses each library is inf
 6. **Segment and index (FR07, FR08).** Topics, scenes and interventions; natural-language semantic search.
 7. **Propose clips (FR09–FR11).** User sets duration, theme, audience and format; AI proposes clips prioritising rigor and completeness, each with a rationale, exact source intervals and context-loss warnings.
 8. **Review and edit (FR12–FR15).** Transcript-based editing, confidence highlighting, reframing, mandatory explicit approval.
-9. **Generate metadata and render (FR16, FR17).** AI titles/descriptions/tags labelled as AI-generated; rendering with captions and effects.
+9. **Generate metadata and render (FR16, FR17).** AI titles/descriptions/tags labelled as AI-generated; rendering with captions and effects. The render is requested per approved clip (`POST /projects/{id}/clips/{clip_id}/render`); the worker cuts the exact source intervals, padded by up to 0.1 s of silence, into a 16:9 and a 9:16 MP4 stored in object storage. A clip that stops being approved loses its files.
 10. **Export (FR19).** Social-media presets, batch download, separate subtitle files (WebVTT), publishing metadata.
 11. **Audit (FR18).** Every AI recommendation and user change is logged throughout.
 
@@ -153,3 +153,4 @@ Libraries come from the MS3 licence audit. Which worker uses each library is inf
 - A domain for the project VM, so Traefik can use a Let's Encrypt certificate instead of the self-signed one.
 - The VM still runs the development servers (Vite, `uvicorn --reload`, bind mounts); a production build is not defined yet.
 - CORS on `media.<host>` if the frontend reads media with `fetch()` (the waveform); `<video>` needs none.
+- Rendering ignores rotation metadata (phone videos), as the proxy does, and copies the whole original to the worker for each render (several GB for a 4 h video).

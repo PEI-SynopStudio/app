@@ -100,21 +100,21 @@ def test_the_weights_cover_every_criterion_and_sum_to_one():
 
 
 def test_the_best_and_worst_ratings_give_the_highest_and_lowest_score():
-    result = rank_clips([clip(0, 1), clip(1, 2)], [rating(0, 5, 5, 5, 5), rating(1, 1, 1, 1, 1)], TOPIC_OPTIONS)
+    result = rank_clips([clip(0, 1), clip(1, 2)], [rating(0, 5, 5, 5), rating(1, 1, 1, 1)], OPTIONS)
 
     assert scores(result) == [1.0, 0.0]
 
 
 def test_the_score_is_the_weighted_sum_of_the_normalised_ratings():
-    result = rank_clips([clip(0, 1)], [rating(0, completeness=5, rigour=3, standalone=4, topic_match=2)], TOPIC_OPTIONS)
+    result = rank_clips([clip(0, 1)], [rating(0, completeness=5, rigour=3, standalone=4, topic_match=4)], TOPIC_OPTIONS)
 
-    # 0.30 x 1 + 0.30 x 0.5 + 0.25 x 0.75 + 0.15 x 0.25
-    assert result.clips[0].score == pytest.approx(0.675)
+    # 0.30 x 1 + 0.30 x 0.5 + 0.25 x 0.75 + 0.15 x 0.75
+    assert result.clips[0].score == pytest.approx(0.75)
     assert result.clips[0].score_breakdown == {
         ScoreCriterionEnum.COMPLETENESS: 5,
         ScoreCriterionEnum.RIGOUR: 3,
         ScoreCriterionEnum.STANDALONE: 4,
-        ScoreCriterionEnum.TOPIC_MATCH: 2,
+        ScoreCriterionEnum.TOPIC_MATCH: 4,
     }
 
 
@@ -210,3 +210,35 @@ def test_a_rating_for_a_clip_that_does_not_exist_is_rejected():
 def test_two_ratings_for_the_same_clip_are_rejected():
     with pytest.raises(ValueError, match="Clip 0"):
         rank_clips([clip(0, 1)], [rating(0, 4, 4, 4), rating(0, 2, 2, 2)], OPTIONS)
+
+
+def test_with_a_subject_clips_rated_off_the_subject_are_discarded():
+    ratings = [rating(0, 5, 5, 5, topic_match=3), rating(1, 4, 4, 4, topic_match=4), rating(2, 5, 5, 5, topic_match=1)]
+
+    result = rank_clips([clip(0, 1), clip(1, 2), clip(2, 3)], ratings, TOPIC_OPTIONS)
+
+    assert titles(result) == ["Clip 1"]
+    assert [item.position for item in result.clips] == [0]
+    assert result.discarded == [
+        DiscardedCandidate(topic_position=0, ranges=[SentenceRange(first=1, last=1)], reason=DiscardReasonEnum.OFF_SUBJECT),
+        DiscardedCandidate(topic_position=0, ranges=[SentenceRange(first=3, last=3)], reason=DiscardReasonEnum.OFF_SUBJECT),
+    ]
+
+
+def test_with_a_subject_a_clip_without_a_topic_match_is_kept():
+    result = rank_clips([clip(0, 1)], [rating(0, 5, 5, 5)], TOPIC_OPTIONS)
+
+    assert titles(result) == ["Clip 0"]
+    assert result.discarded == []
+
+
+def test_clips_off_the_subject_do_not_take_a_place_in_the_ranking():
+    clips = [clip(i, i) for i in range(CLIP_MAX_PROPOSALS + 1)]
+    ratings = [rating(0, 5, 5, 5, topic_match=1)] + [
+        rating(i, 4, 4, 4, topic_match=5) for i in range(1, CLIP_MAX_PROPOSALS + 1)
+    ]
+
+    result = rank_clips(clips, ratings, TOPIC_OPTIONS)
+
+    assert len(result.clips) == CLIP_MAX_PROPOSALS
+    assert [item.reason for item in result.discarded] == [DiscardReasonEnum.OFF_SUBJECT]

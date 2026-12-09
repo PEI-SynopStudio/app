@@ -11,14 +11,18 @@ Rate every clip from 1 (very poor) to 5 (excellent) on each requested criterion:
 - standalone: a viewer who has not seen the rest of the talk understands the clip. 1 when it depends on earlier
   examples, people who are not introduced or something only visible on screen; 5 when it needs no context. If an
   audience is requested, judge it for that audience.
-- topic_match: the main point of the clip is the requested subject. 1 when the clip is not about the subject; 5 when
-  the subject is its main point. When the subject is only one example, one cause among several or a passing mention,
+- topic_match: the main point of the clip is the requested subject, as made explicit by what counts and what does
+  not. 1 when the clip misses what counts or matches what does not count; 5 when it meets what counts and the
+  subject is its main point. When the subject is only one example, one cause among several or a passing mention,
   the rating is at most 2.
 
 Rules:
 - Rate only the requested criteria, with whole numbers from 1 to 5. Do not rate how popular or entertaining the clip
   could be: rigour and completeness come first.
-- Rate each clip on its own merits, not against the other clips: several clips may get the same rating.
+- For every clip, first write "reason": one or two sentences on what makes the clip strong or weak on the requested
+  criteria. Then give the ratings, which must agree with the reason.
+- Rate each clip on its own merits and use the whole scale: the clips of one talk usually differ, so giving every
+  clip the same ratings is rarely right.
 - Rate each criterion on its own. topic_match is the only criterion about the requested subject: a clip that is not
   about the subject can still be complete, rigorous and standalone, and keeps those ratings.
 - Keep 5 for clips with nothing to improve. A good clip with a small weakness gets 4.
@@ -39,9 +43,10 @@ Clip 1 (11 s):
 
 Criteria: completeness, rigour, standalone. Subject: not specified. Audience: not specified.
 Answer:
-{"ratings": [{"clip": 0, "scores": {"completeness": 5, "rigour": 4, "standalone": 5}}, {"clip": 1, "scores": {"completeness": 1, "rigour": 2, "standalone": 1}}]}
+{"ratings": [{"clip": 0, "reason": "One whole explanation of the dance, accurate and clear without the rest of the talk.", "scores": {"completeness": 5, "rigour": 4, "standalone": 5}}, {"clip": 1, "reason": "Points to a chart and to a reason the viewer never heard.", "scores": {"completeness": 1, "rigour": 2, "standalone": 1}}]}
 
 The same clips with a requested subject:
-Criteria: completeness, rigour, standalone, topic_match. Subject: honey production. Audience: not specified.
+Criteria: completeness, rigour, standalone, topic_match. Subject: honey production. What counts: a speaker explains
+how bees make or store honey. What does not count: how bees find flowers. Audience: not specified.
 Answer:
-{"ratings": [{"clip": 0, "scores": {"completeness": 5, "rigour": 4, "standalone": 5, "topic_match": 1}}, {"clip": 1, "scores": {"completeness": 1, "rigour": 2, "standalone": 1, "topic_match": 1}}]}
+{"ratings": [{"clip": 0, "reason": "Complete and clear, but it is about finding flowers, not about honey.", "scores": {"completeness": 5, "rigour": 4, "standalone": 5, "topic_match": 1}}, {"clip": 1, "reason": "Depends on a chart and says nothing about honey.", "scores": {"completeness": 1, "rigour": 2, "standalone": 1, "topic_match": 1}}]}

@@ -4,7 +4,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from typing import BinaryIO, Dict, List, Optional, Set
+from typing import Any, BinaryIO, Dict, List, Optional, Set
 
 import boto3
 from boto3.exceptions import S3UploadFailedError
@@ -12,6 +12,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import (
+    CONTENT_DISPOSITION_ATTACHMENT,
     ERROR_INVALID_PROJECT_ID,
     ERROR_S3_BUCKET_FAILED,
     ERROR_S3_CHUNK_PLAN,
@@ -91,8 +92,13 @@ class ObjectStorage(ABC):
         """Discard the chunks of an upload; an upload that no longer exists is not an error."""
 
     @abstractmethod
-    def signed_url(self, project_id: str, key: str, content_type: str, expires_in_seconds: int) -> str:
-        """Return a temporary link to an object, served with the given content type."""
+    def signed_url(
+        self, project_id: str, key: str, content_type: str, expires_in_seconds: int, download_name: Optional[str] = None
+    ) -> str:
+        """Return a temporary link to an object, served with the given content type.
+
+        With `download_name` the browser saves the object under that name instead of showing it.
+        """
 
 
 # Keep the media of every project in one bucket of the S3 API, under projects/<project_id>/.
@@ -212,13 +218,16 @@ class S3ObjectStorage(ObjectStorage):
         )
         return [part for page in pages for part in page.get("Parts", [])]
 
-    def signed_url(self, project_id: str, key: str, content_type: str, expires_in_seconds: int) -> str:
+    def signed_url(
+        self, project_id: str, key: str, content_type: str, expires_in_seconds: int, download_name: Optional[str] = None
+    ) -> str:
         """Signed locally, without a request to the storage service."""
-        return self._public_client.generate_presigned_url(
-            "get_object",
-            Params={"Bucket": self._bucket, "Key": _project_prefix(project_id) + key, "ResponseContentType": content_type},
-            ExpiresIn=expires_in_seconds,
-        )
+        params: Dict[str, Any] = {
+            "Bucket": self._bucket, "Key": _project_prefix(project_id) + key, "ResponseContentType": content_type
+        }
+        if download_name is not None:
+            params["ResponseContentDisposition"] = CONTENT_DISPOSITION_ATTACHMENT.format(name=download_name)
+        return self._public_client.generate_presigned_url("get_object", Params=params, ExpiresIn=expires_in_seconds)
 
 
 @lru_cache

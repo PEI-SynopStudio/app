@@ -14,13 +14,14 @@ from app.core.config import (
     DOWNLOAD_FILE,
     ERROR_MEDIA_NOT_READY,
     ERROR_STORAGE_UNAVAILABLE,
+    RENDER_FILE_KEY_FIELD,
     REPLACEABLE_ASSET_STATUSES,
     VIDEO_START_SECONDS,
     JobErrorCodeEnum,
     MediaAssetStatus,
     SourceType,
 )
-from app.database.models import Job, MediaAsset, Project, UploadSession, User
+from app.database.models import ClipRender, Job, MediaAsset, Project, UploadSession, User
 from app.schemas.clips import ClipOptions
 from app.schemas.job import ClipProposalParams, IngestionParams, JobRequestMessage, TranscriptionParams
 from app.schemas.timecode import parse_time
@@ -163,7 +164,7 @@ def _replace_previous_assets(db: Session, storage: LocalStorage, object_storage:
         MediaAsset.status.in_(REPLACEABLE_ASSET_STATUSES),
     )
     assets = db.scalars(query).all()
-    keys = [key for asset in assets for key in _asset_keys(asset)]
+    keys = [key for asset in assets for key in _asset_keys(asset)] + _render_keys(db, job)
     project_id = str(job.project_id)
     try:
         for key in keys:
@@ -183,6 +184,12 @@ def _asset_keys(asset: MediaAsset) -> List[str]:
     if asset.audio_track is not None:
         candidates += [asset.audio_track.storage_key, asset.audio_track.waveform_key]
     return [key for key in candidates if key is not None]
+
+
+def _render_keys(db: Session, job: Job) -> List[str]:
+    """The rendered clips go with the old video: their clips are deleted with its transcript."""
+    renders = db.scalars(select(ClipRender).where(ClipRender.project_id == job.project_id))
+    return [file[RENDER_FILE_KEY_FIELD] for render in renders for file in render.files or []]
 
 
 def _seconds(timecode: Optional[str]) -> Optional[float]:

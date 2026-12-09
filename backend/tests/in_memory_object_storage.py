@@ -45,8 +45,9 @@ class InMemoryObjectStorage(ObjectStorage):
     def abort_chunked_upload(self, project_id, key, upload_id):
         self.open_uploads.pop((project_id, key, upload_id), None)
 
-    def signed_url(self, project_id, key, content_type, expires_in_seconds):
-        return f"https://storage.test/{project_id}/{key}?type={content_type}&expires={expires_in_seconds}"
+    def signed_url(self, project_id, key, content_type, expires_in_seconds, download_name=None):
+        url = f"https://storage.test/{project_id}/{key}?type={content_type}&expires={expires_in_seconds}"
+        return url if download_name is None else f"{url}&download={download_name}"
 
 
 class UnavailableObjectStorage(ObjectStorage):
@@ -80,5 +81,5 @@ class UnavailableObjectStorage(ObjectStorage):
     def abort_chunked_upload(self, project_id, key, upload_id):
         raise ObjectStorageError("storage down")
 
-    def signed_url(self, project_id, key, content_type, expires_in_seconds):
+    def signed_url(self, project_id, key, content_type, expires_in_seconds, download_name=None):
         raise ObjectStorageError("storage down")

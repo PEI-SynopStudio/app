@@ -2,6 +2,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from app.core.config import (
     CLIP_MAX_PROPOSALS,
+    CLIP_MIN_SUBJECT_RATING,
     CLIP_SCORE_DECIMALS,
     CLIP_SCORE_WEIGHTS,
     ERROR_CLIP_RATING_DUPLICATE,
@@ -20,6 +21,7 @@ from app.schemas.clips import (
     SentenceRange,
     ValidationResult,
 )
+from app.services.clips.subject import subject_requested
 
 
 # Orders validated clips by their LLM ratings and keeps the best CLIP_MAX_PROPOSALS.
@@ -28,7 +30,8 @@ def rank_clips(
     clips: Sequence[ClipProposal], ratings: Optional[Sequence[ClipRating]], options: ClipOptions
 ) -> ValidationResult:
     """Deterministic, no LLM; the rules are in docs/llm-contract.md section 10. Without ratings (ranking off)
-    every clip is kept in video order, with no score.
+    every clip is kept in video order, with no score. With a subject, a clip rated below CLIP_MIN_SUBJECT_RATING on
+    topic_match is discarded as off_subject before the ranking.
 
     Raises ValueError when a rating refers to a clip that is not in clips, or when a clip has more than one rating.
     """
@@ -38,9 +41,11 @@ def rank_clips(
     scores = _scores_by_clip(ratings, clips)
     criteria = _criteria(options)
     scored = [_scored(clip, scores.get(clip.position, {}), criteria) for clip in in_video_order]
-    ranked = _numbered(sorted(scored, key=_rank_key))
+    ranked = _numbered(sorted([clip for clip in scored if not _off_subject(clip)], key=_rank_key))
     return ValidationResult(
-        clips=ranked[:CLIP_MAX_PROPOSALS], discarded=[_below_rank(clip) for clip in ranked[CLIP_MAX_PROPOSALS:]]
+        clips=ranked[:CLIP_MAX_PROPOSALS],
+        discarded=[_discarded(clip, DiscardReasonEnum.OFF_SUBJECT) for clip in scored if _off_subject(clip)]
+        + [_discarded(clip, DiscardReasonEnum.BELOW_RANK) for clip in ranked[CLIP_MAX_PROPOSALS:]],
     )
 
 
@@ -49,7 +54,7 @@ def _criteria(options: ClipOptions) -> Tuple[ScoreCriterionEnum, ...]:
     return tuple(
         criterion
         for criterion in CLIP_SCORE_WEIGHTS
-        if criterion is not ScoreCriterionEnum.TOPIC_MATCH or options.topic
+        if criterion is not ScoreCriterionEnum.TOPIC_MATCH or subject_requested(options)
     )
 
 
@@ -92,11 +97,17 @@ def _rank_key(clip: ClipProposal) -> Tuple[bool, float, float]:
     return clip.score is None, -(clip.score or 0.0), _start(clip)
 
 
-def _below_rank(clip: ClipProposal) -> DiscardedCandidate:
+def _off_subject(clip: ClipProposal) -> bool:
+    """topic_match is asked only with a subject; a clip the model did not rate on it is kept."""
+    rating = (clip.score_breakdown or {}).get(ScoreCriterionEnum.TOPIC_MATCH)
+    return rating is not None and rating < CLIP_MIN_SUBJECT_RATING
+
+
+def _discarded(clip: ClipProposal, reason: DiscardReasonEnum) -> DiscardedCandidate:
     return DiscardedCandidate(
         topic_position=clip.topic_position,
         ranges=[SentenceRange(first=item.first_sentence, last=item.last_sentence) for item in clip.intervals],
-        reason=DiscardReasonEnum.BELOW_RANK,
+        reason=reason,
     )
 
 
