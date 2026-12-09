@@ -1604,6 +1604,50 @@
   font-size: 0.875rem;
   color: var(--muted);
 }
+
+.settings-projects {
+  display: grid;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.settings-projects__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-projects__info {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.settings-projects__title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-projects__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.settings-projects__item .btn {
+  flex-shrink: 0;
+}
 /* ---------- Video import ---------- */
 .source__notice {
   padding: 10px 12px;

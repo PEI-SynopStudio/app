@@ -4,25 +4,24 @@ import { ConfirmDialog } from "../../components/Dialog";
 import { IconArrowLeft, IconTrash } from "../../components/Icons";
 import { StatusBadge } from "../../components/StatusBadge";
 import { captionStyleLabel, languageLabel } from "../../data/options";
+import { useDeleteProject } from "../../hooks/useDeleteProject";
 import { useIngestionJob } from "../../hooks/useIngestionJob";
 import { usePageEnter } from "../../hooks/useMotion";
 import { useProjectIngestion } from "../../hooks/useProjectIngestion";
 import { ApiError, HTTP_STATUS } from "../../lib/api";
-import { forgetPendingUpload, readPendingUpload } from "../../lib/chunkedUpload";
+import { readPendingUpload } from "../../lib/chunkedUpload";
 import { clipJobErrorMessage } from "../../lib/clipErrors";
 import { isJobActive, readClips, type ClipList } from "../../lib/clips";
 import { newestJob, readIngestion, type IngestionOverview, type Job, type JobStatus } from "../../lib/ingestion";
 import { jobErrorMessage } from "../../lib/ingestionErrors";
 import { clipSettingsPath, PATHS, projectClipsPath, projectHistoryPath, projectVideoPath } from "../../lib/paths";
 import {
-  deleteProject,
-  deleteProjectErrorMessage,
   fetchProject,
   licenseTypeLabel,
   type Project,
   type ProjectStatus,
 } from "../../lib/projects";
-import { cancelIngestion, type IngestionTask } from "../../lib/uploadManager";
+import { type IngestionTask } from "../../lib/uploadManager";
 import { formatDate, formatTime, plural } from "../../lib/utils";
 
 // A job the server is still on: the import has started.
@@ -177,8 +176,9 @@ function ProjectView({ project, overview }: ProjectViewProps) {
   const navigate = useNavigate();
   const pageRef = useRef<HTMLDivElement>(null);
   const [confirming, setConfirming] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deletion = useDeleteProject();
+  const deleting = deletion.deletingId !== null;
+  const deleteError = deletion.error;
   const duration = overview?.metadata?.duration_seconds ?? null;
 
   usePageEnter(pageRef);
@@ -186,25 +186,8 @@ function ProjectView({ project, overview }: ProjectViewProps) {
   // Delete the project with its video, documents, transcripts and clips; the backend refuses (409) while a job runs.
   // Source: US34; MS3 §1.4.3.
   async function remove() {
-    if (deleting) return;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      await deleteProject(project.id);
-    } catch (error) {
-      // Already gone (deleted in another tab, say): what the user asked for is done.
-      const gone = error instanceof ApiError && error.status === HTTP_STATUS.notFound;
-      if (!gone) {
-        setDeleteError(deleteProjectErrorMessage(error));
-        setDeleting(false);
-        setConfirming(false);
-        return;
-      }
-    }
-    // An upload of this project, running in this tab or kept to resume after a reload, has nowhere to go now.
-    cancelIngestion(project.id);
-    forgetPendingUpload(project.id);
-    navigate(PATHS.app, { replace: true });
+    if (await deletion.remove(project.id)) navigate(PATHS.app, { replace: true });
+    else setConfirming(false);
   }
 
   return (
