@@ -210,4 +210,7 @@ def test_cancelled_job_marks_the_project_and_asset_and_audits(db):
     
     assert db.get(MediaAsset, asset.id).status == MediaAssetStatus.FAILED
     assert db.get(Project, project.id).status == ProjectStatus.INGESTION_FAILED
-    assert audit_details(db, project, AuditAction.INGESTION_CANCELLED) == {"job_id": str(job.id)}
+    assert audit_details(db, project, AuditAction.JOB_CANCELLED) == {"job_id": str(job.id), "job_type": "ingestion"}
+    assert db.scalar(select(func.count()).select_from(AuditLog).where(
+        AuditLog.action == AuditAction.INGESTION_CANCELLED
+    )) == 0

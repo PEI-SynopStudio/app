@@ -36,7 +36,7 @@ def record_ingestion_outcome(db: Session, job: Job) -> None:
     elif job.status == JobStatusEnum.FAILED:
         _record_failure(db, job, project, asset)
     elif job.status == JobStatusEnum.CANCELLED:
-        _record_cancellation(db, job, project, asset)
+        _record_cancellation(project, asset)
 
 
 def _record_success(db: Session, job: Job, project: Project, asset: Optional[MediaAsset]) -> None:
@@ -71,13 +71,8 @@ def _record_failure(db: Session, job: Job, project: Project, asset: Optional[Med
         {AUDIT_DETAIL_JOB_ID: str(job.id), AUDIT_DETAIL_ERROR_CODE: job.error_code.value},
     )
 
-def _record_cancellation(db: Session, job: Job, project: Project, asset: Optional[MediaAsset]) -> None:
+def _record_cancellation(project: Project, asset: Optional[MediaAsset]) -> None:
+    """The audit entry is written by cancel_job, which knows who cancelled."""
     if asset is not None:
         asset.status = MediaAssetStatus.FAILED
     project.status = ProjectStatus.INGESTION_FAILED
-    record_audit(
-        db,
-        project.id,
-        AuditAction.INGESTION_CANCELLED,
-        {AUDIT_DETAIL_JOB_ID: str(job.id)},
-    )

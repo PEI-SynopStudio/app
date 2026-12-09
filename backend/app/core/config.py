@@ -969,6 +969,7 @@ class AuditAction(str, Enum):
     CLIP_RENDER_DISCARDED = "clip_render.discarded"
     TRANSCRIPT_WORD_CORRECTED = "transcript.word_corrected"
     TRANSCRIPT_SPEAKER_RENAMED = "transcript.speaker_renamed"
+    JOB_CANCELLED = "job.cancelled"
 
 
 # Project fields copied to the audit log, which outlives the project (MS3 §1.4.3).
@@ -977,6 +978,7 @@ AUDIT_LICENCE_FIELDS = {"author", "license_type", "copyright_notice", "licence_c
 AUDIT_DETAIL_FILE_NAME = "file_name"
 AUDIT_DETAIL_SIZE_BYTES = "size_bytes"
 AUDIT_DETAIL_JOB_ID = "job_id"
+AUDIT_DETAIL_JOB_TYPE = "job_type"
 AUDIT_DETAIL_SOURCE = "source"
 AUDIT_DETAIL_ERROR_CODE = "error_code"
 AUDIT_DETAIL_CLIP_ID = "clip_id"

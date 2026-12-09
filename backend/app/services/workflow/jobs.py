@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import (
     AUDIT_DETAIL_JOB_ID,
+    AUDIT_DETAIL_JOB_TYPE,
     AUDIT_DETAIL_OPTIONS,
     AUDIT_DETAIL_SOURCE,
     AUDIT_DETAIL_TRANSCRIPT_ID,
@@ -263,17 +264,29 @@ def dispatch_job(db: Session, dispatcher: JobDispatcher, job: Job, request: JobR
 def fail_job(db: Session, job: Job, error_code: JobErrorCodeEnum, error_message: str) -> Job:
     return _change_status(db, job, JobStatusEnum.FAILED, error_code, error_message)
 
-def cancel_job(db: Session, project_id: str, job_id: str) -> Job:
+# Cancel an active job and record who cancelled it, in one transaction.
+# Source: T4.5 (button to cancel a running job); T4.25 (a cancellation is recorded with the user); FR18.
+def cancel_job(db: Session, project_id: str, job_id: str, actor: Optional[User] = None) -> Job:
+    """A job that has already ended raises InvalidStateTransitionError (409) and records nothing."""
     try:
         parsed_id = uuid.UUID(job_id)
     except (ValueError, AttributeError, TypeError):
         raise ValueError(ERROR_INVALID_JOB_ID.format(job_id=job_id))
-    
+
     job = db.get(Job, parsed_id, with_for_update=True)
     if job is None or str(job.project_id) != project_id:
         raise JobNotFoundError()
-    
-    return _change_status(db, job, JobStatusEnum.CANCELLED)
+
+    _set_status(db, job, JobStatusEnum.CANCELLED)
+    record_audit(
+        db,
+        job.project_id,
+        AuditAction.JOB_CANCELLED,
+        {AUDIT_DETAIL_JOB_ID: str(job.id), AUDIT_DETAIL_JOB_TYPE: job.job_type.value},
+        actor=actor,
+    )
+    db.commit()
+    return job
 
 
 # Apply a worker event to the stored job, one event at a time per job.
@@ -370,13 +383,24 @@ def _change_status(
     error_code: Optional[JobErrorCodeEnum] = None,
     error_message: Optional[str] = None,
 ) -> Job:
+    _set_status(db, job, target, error_code, error_message)
+    db.commit()
+    return job
+
+
+def _set_status(
+    db: Session,
+    job: Job,
+    target: JobStatusEnum,
+    error_code: Optional[JobErrorCodeEnum] = None,
+    error_message: Optional[str] = None,
+) -> None:
+    """Changes the job and what it means for its project; the caller commits."""
     _store(job, change_status(_snapshot(job), target, utc_now(), error_code, error_message))
     record_ingestion_outcome(db, job)
     record_transcription_outcome(db, job)
     record_clip_proposal_outcome(db, job)
     record_clip_render_outcome(db, job)
-    db.commit()
-    return job
 
 
 def _snapshot(job: Job) -> JobSnapshot:
