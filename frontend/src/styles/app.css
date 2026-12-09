@@ -907,6 +907,44 @@
   font-size: 1rem;
 }
 
+/* ---------- Project history (T4.25) ---------- */
+.history {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.history__entry {
+  display: grid;
+  grid-template-columns: 11rem auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.history__time {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.history__what {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 599px) {
+  .history__entry {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .history__time {
+    grid-column: 1 / -1;
+  }
+}
+
 .project-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

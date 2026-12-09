@@ -13,7 +13,7 @@ import { clipJobErrorMessage } from "../../lib/clipErrors";
 import { isJobActive, readClips, type ClipList } from "../../lib/clips";
 import { newestJob, readIngestion, type IngestionOverview, type Job, type JobStatus } from "../../lib/ingestion";
 import { jobErrorMessage } from "../../lib/ingestionErrors";
-import { clipSettingsPath, PATHS, projectClipsPath, projectVideoPath } from "../../lib/paths";
+import { clipSettingsPath, PATHS, projectClipsPath, projectHistoryPath, projectVideoPath } from "../../lib/paths";
 import {
   deleteProject,
   deleteProjectErrorMessage,
@@ -236,6 +236,9 @@ function ProjectView({ project, overview }: ProjectViewProps) {
             </div>
           </div>
           <div className="header-actions">
+            <Link to={projectHistoryPath(project.id)} className="btn btn--ghost">
+              History
+            </Link>
             <button
               type="button"
               className="btn btn--danger-ghost"
