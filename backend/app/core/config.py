@@ -189,6 +189,9 @@ DOCUMENTS_ROUTE_TAG = "documents"
 DOCUMENTS_ROUTE = "/{project_id}/documents"
 DOCUMENT_ROUTE = "/{project_id}/documents/{document_id}"
 
+AUDIT_ROUTE_TAG = "audit"
+AUDIT_ROUTE = "/{project_id}/audit"
+
 
 # Application close codes start at 4000; 4404 mirrors the HTTP 404.
 WS_CLOSE_PROJECT_NOT_FOUND = 4404
@@ -977,6 +980,28 @@ class AuditAction(str, Enum):
 # How long audit entries are kept (MS3 §1.4.3). Must match interval '12 months' in migration 0002,
 # whose trigger refuses to delete younger entries.
 AUDIT_RETENTION_MONTHS = 12
+
+# --- Audit history (T4.25; FR18) ---
+AUDIT_LIST_MIN_LIMIT = 1
+AUDIT_LIST_DEFAULT_LIMIT = 50
+AUDIT_LIST_MAX_LIMIT = 100
+AUDIT_LIST_MIN_OFFSET = 0
+
+
+class AuditActorEnum(str, Enum):
+    """Who made an audit entry, as the history shows it; the user's hash is never shown (MS3 §1.1.3)."""
+    USER = "user"
+    AI = "ai"
+    SYSTEM = "system"
+
+
+# Entries without a user that hold an AI output: the transcript, the topics and the clip proposals.
+AUDIT_AI_ACTIONS = frozenset({
+    AuditAction.TRANSCRIPTION_COMPLETED,
+    AuditAction.TOPICS_GENERATED,
+    AuditAction.CLIP_PROPOSED,
+    AuditAction.CLIP_PROPOSAL_COMPLETED,
+})
 # Project fields copied to the audit log, which outlives the project (MS3 §1.4.3).
 AUDIT_PROJECT_FIELDS = {"title"}
 AUDIT_LICENCE_FIELDS = {"author", "license_type", "copyright_notice", "licence_confirmed", "authorship_confirmed"}

@@ -1,11 +1,19 @@
 import uuid
 from typing import Any, Dict, Optional
 
-from sqlalchemy import delete, func
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.core.config import AUDIT_RETENTION_MONTHS, AuditAction
+from app.core.config import (
+    AUDIT_AI_ACTIONS,
+    AUDIT_LIST_DEFAULT_LIMIT,
+    AUDIT_LIST_MIN_OFFSET,
+    AUDIT_RETENTION_MONTHS,
+    AuditAction,
+    AuditActorEnum,
+)
 from app.database.models import AuditLog, User
+from app.schemas.audit import AuditEntryResponse, AuditPage
 from app.services.auth.auth import actor_hash
 
 
@@ -42,3 +50,43 @@ def purge_expired_audit_entries(db: Session) -> int:
     result = db.execute(delete(AuditLog).where(AuditLog.created_at < cutoff))
     db.commit()
     return result.rowcount
+
+
+# Read a project's history, oldest entry first, one page at a time.
+# Source: T4.25 (GET /projects/{id}/audit in chronological order); MS2 FR18; MS3 §1.1.3 (the user's hash is never shown).
+def list_audit_entries(
+    db: Session,
+    project_id: uuid.UUID,
+    *,
+    limit: int = AUDIT_LIST_DEFAULT_LIMIT,
+    offset: int = AUDIT_LIST_MIN_OFFSET,
+) -> AuditPage:
+    """Entries with the same time keep a fixed order (by id), so no page repeats or skips one."""
+    total = db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.project_id == project_id))
+    entries = db.scalars(
+        select(AuditLog)
+        .where(AuditLog.project_id == project_id)
+        .order_by(AuditLog.created_at, AuditLog.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return AuditPage(items=[_entry(entry) for entry in entries], total=total, limit=limit, offset=offset)
+
+
+def _entry(entry: AuditLog) -> AuditEntryResponse:
+    return AuditEntryResponse(
+        id=entry.id,
+        action=entry.action,
+        actor=_actor(entry),
+        details=entry.details,
+        created_at=entry.created_at,
+    )
+
+
+def _actor(entry: AuditLog) -> AuditActorEnum:
+    """An entry with a hash was made by a user; without one, the AI's outputs are told apart from the system's work."""
+    if entry.actor_hash is not None:
+        return AuditActorEnum.USER
+    if entry.action in AUDIT_AI_ACTIONS:
+        return AuditActorEnum.AI
+    return AuditActorEnum.SYSTEM

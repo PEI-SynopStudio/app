@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import auth, clips, documents, ingestion, jobs, progress, projects, renders, transcripts, uploads
+from app.api import audit, auth, clips, documents, ingestion, jobs, progress, projects, renders, transcripts, uploads
 from app.api.errors import identity_provider_unavailable, storage_unavailable
 from app.core.config import APP_LOGGER_NAME, APP_TITLE, HEALTH_OK, HEALTH_ROUTE, LOG_FORMAT, get_settings
 from app.database.session import get_session_factory
@@ -57,6 +57,7 @@ app.include_router(clips.router)
 app.include_router(renders.router)
 app.include_router(documents.router)
 app.include_router(transcripts.router)
+app.include_router(audit.router)
 
 @app.get(HEALTH_ROUTE)
 def health():
