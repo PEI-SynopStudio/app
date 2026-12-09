@@ -326,12 +326,18 @@ Adds to the current response (state in section 22):
 | Answer | `200` with the speaker (`label`, `name`, `position`, `word_count`) |
 | Unknown label in the latest transcript | `404` (`TranscriptSpeakerNotFoundError`, `ERROR_TRANSCRIPT_SPEAKER_NOT_FOUND`) |
 | Label not matching `SPEAKER_LABEL_PATTERN`, empty or too long name | `422` |
+| Name already used by another speaker of the transcript, ignoring case | `409` (`TranscriptSpeakerNameTakenError`, `ERROR_TRANSCRIPT_SPEAKER_NAME_TAKEN`); the `detail` names that speaker |
 | Access | `401` without session, `404` for another user's project (`require_project_access`) |
 | Effect | Changes only `transcript_speakers.name`; never the label, the words, the stored files or the clips |
 | Audit | `transcript.speaker_renamed` (section 11) |
 
 The project already lists the speakers' names (`Project.speakers`, FR01); the interface offers them as suggestions.
 Diarization never guesses names.
+
+Names are unique within a transcript, so the interface can always tell the speakers apart. When diarization splits one
+person into two labels, the user gives them different names. On a `409` the interface (T4.10) fills the field with the
+name and the next free number in brackets, such as "Ana Silva (2)", for the user to confirm or change; the backend
+never numbers names itself.
 
 ### 12.3 Out of scope
 
@@ -380,7 +386,7 @@ Constants: `DIARIZATION_MAX_GAP_SECONDS = 0.5`, `DIARIZATION_EXTRA_SPEAKERS = 2`
 ### 15.2 Section "Transcript corrections (T4.9; FR18)" (Tomás, already exists)
 
 Adds: `TRANSCRIPT_SPEAKER_ROUTE = "/{project_id}/transcript/speakers/{label}"`, `ERROR_TRANSCRIPT_SPEAKER_NOT_FOUND`,
-`AUDIT_DETAIL_SPEAKER_LABEL`, `AUDIT_DETAIL_OLD_NAME`, `AUDIT_DETAIL_NEW_NAME`.
+`ERROR_TRANSCRIPT_SPEAKER_NAME_TAKEN`, `AUDIT_DETAIL_SPEAKER_LABEL`, `AUDIT_DETAIL_OLD_NAME`, `AUDIT_DETAIL_NEW_NAME`.
 
 ### 15.3 Shared lines (contract PR)
 
@@ -409,7 +415,7 @@ Adds: `TRANSCRIPT_SPEAKER_ROUTE = "/{project_id}/transcript/speakers/{label}"`, 
 | `test_transcription_results.py` | speakers stored, `transcript_speakers` rows, count mismatch, old outputs without the new fields | yes |
 | `test_clip_sentences.py` | rule 4 and `Sentence.speaker` | yes |
 | `test_migrations.py` | the new migration upgrades and downgrades | yes |
-| `test_api_transcripts.py` (Tomás) | `speakers` and `diarization_status` in `GET`; rename, audit, same name, `404`/`422`/`401` | yes |
+| `test_api_transcripts.py` (Tomás) | `speakers` and `diarization_status` in `GET`; rename, audit, same name, name taken (`409`), `404`/`422`/`401` | yes |
 | `test_speech_diarization_real.py` | marker `diarization`, runs only when `TEST_DIARIZATION_MODEL` is set, never in CI; prints the turns of a short real recording | no |
 
 The marker is registered in `conftest.py` next to `llm`.
@@ -458,23 +464,22 @@ The marker is registered in `conftest.py` next to `llm`.
   interface.
 - Re-running diarization on an existing transcript: not possible in v1 (a transcript is made once).
 
-## 22. What T4.9 already delivered (8 Dec)
+## 22. What T4.9 delivered (8 Dec)
 
-T4.9a (reading) is written and waits for its tests to run:
+T4.9a (reading), T4.9b (word corrections) and T4.9c (speakers) are done and their tests pass:
 
 - `GET /projects/{id}/transcript` returns the segments, each word with `position` (0-based over the whole transcript,
-  the number clips store) and `speaker` (always `null` for now), and `sentences` built by `build_sentences` over the
-  whole transcript, so their `index` matches the clips. `start`/`end` filter segments and sentences by the same rule
-  without renumbering them.
-- New file `backend/app/schemas/transcript_api.py` with `TranscriptResponse`, `TranscriptSegmentResponse` and
-  `TranscriptWordResponse`; `TranscriptDocument` and the clip snapshot did not change.
-- Changes in Murilo's files, to approve in the T4.9 PR: the import of `TranscriptResponse` in `submission.py`, and the
-  snapshot test in `test_api_clips.py`, which now compares bytes so a new field in `transcript.json` fails it. Section 7
-  adds such a field (`speaker` on words): the T4.8 PR updates that test's expected document.
-
-T4.9b (word corrections) is in progress: `AuditAction.TRANSCRIPT_WORD_CORRECTED` and the T4.9 section of `config.py`
-exist; the `PATCH /projects/{id}/transcript/words/{position}` endpoint comes next. A correction changes only a word's
-text, never its `speaker`.
+  the number clips store) and `speaker` (the label, `null` without diarization), `sentences` built by `build_sentences`
+  over the whole transcript, so their `index` matches the clips, and `diarization_status`, `speaker_count` and the
+  whole `speakers` list (section 12.1). `start`/`end` filter segments and sentences by the same rule without
+  renumbering them; `speakers` is never filtered.
+- `PATCH /projects/{id}/transcript/words/{position}` with `{"text": "..."}` changes only a word's text, never its
+  position, times or `speaker`, and records `transcript.word_corrected` with the old and the new text.
+- `PATCH /projects/{id}/transcript/speakers/{label}` with `{"name": "..."}` changes only the speaker's name and records
+  `transcript.speaker_renamed` (section 11); a name already used by another speaker is refused with `409`
+  (section 12.2).
+- The API formats live in `backend/app/schemas/transcript_api.py`; `TranscriptDocument` and the clip snapshot did not
+  change in T4.9.
 
 ## Approval
 
