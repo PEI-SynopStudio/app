@@ -73,6 +73,11 @@ export function projectVideoPath(projectId: string): string {
   return `${projectPath(projectId)}/video`;
 }
 
+/** A project's history: who did what and when (FR18, T4.25). */
+export function projectHistoryPath(projectId: string): string {
+  return `${projectPath(projectId)}/history`;
+}
+
 
 /** A project's clip proposals: each clip with the part of the original it comes from (FR10, FR11). */
 export function projectClipsPath(projectId: string): string {

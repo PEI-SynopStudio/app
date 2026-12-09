@@ -290,3 +290,23 @@ def test_pending_job_stalled_past_limit_is_failed(db):
     assert (swept.status, swept.error_code) == (JobStatusEnum.FAILED, JobErrorCodeEnum.TIMEOUT)
     assert "never started" in swept.error_message
     assert create_ingestion_job(db, str(job.project_id), IngestionParams(source_url=SAMPLE_URL), SAMPLE_URL) is not None
+
+
+def audit_entry(db, age):
+    entry = AuditLog(project_id=uuid.uuid4(), action=AuditAction.PROJECT_CREATED, created_at=utc_now() - age)
+    db.add(entry)
+    db.commit()
+    return entry.id
+
+
+def test_audit_entries_older_than_12_months_are_deleted(session_factory, db, object_storage, caplog):
+    old = audit_entry(db, timedelta(days=400))
+    recent = audit_entry(db, timedelta(days=330))
+
+    with caplog.at_level(logging.INFO, logger="app"):
+        sweep_once(session_factory, lambda: object_storage)
+
+    remaining = set(db.scalars(select(AuditLog.id)))
+    assert recent in remaining
+    assert old not in remaining
+    assert "1 expired audit entry(ies)" in caplog.text
