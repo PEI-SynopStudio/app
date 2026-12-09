@@ -1,14 +1,23 @@
 import json
 from pathlib import Path
 
-from app.core.config import CLIP_RATING_BATCH_SIZE, PROMPT_CLIP_RATING, PROMPT_NOT_SET, ScoreCriterionEnum
-from app.schemas.clips import ClipOptions, ClipProposal, ClipRating, SentenceRange
+import pytest
+
+from app.core.config import (
+    CLIP_RATING_BATCH_SIZE,
+    LLM_MAX_ATTEMPTS,
+    PROMPT_CLIP_RATING,
+    PROMPT_NOT_SET,
+    ScoreCriterionEnum,
+)
+from app.schemas.clips import ClipOptions, ClipProposal, ClipRating, SentenceRange, SubjectCriterion
 from app.schemas.transcript import TranscriptDocument
 from app.services.clips.ranking import rank_clips
 from app.services.clips.rating import rate_clips
 from app.services.clips.sentences import build_sentences, format_sentences
 from app.services.clips.validation import build_intervals
 from app.services.llm.client import LLMClient
+from app.services.llm.errors import LLMInvalidResponseError
 from fake_llm_provider import FakeLLMProvider
 
 SHORT_TRANSCRIPT = Path(__file__).parent / "data" / "clips" / "short_transcript.json"
@@ -26,7 +35,9 @@ def clip(position, *ranges):
 
 
 def reply(*ratings):
-    return json.dumps({"ratings": [{"clip": number, "scores": scores} for number, scores in ratings]})
+    return json.dumps(
+        {"ratings": [{"clip": number, "reason": "Because.", "scores": scores} for number, scores in ratings]}
+    )
 
 
 def rate(clips, replies, options=ClipOptions()):
@@ -70,7 +81,7 @@ def test_topic_match_is_asked_and_kept_only_when_a_subject_is_requested():
 
     without, provider = rate([clip(0, (3, 5))], [reply((0, rated))])
     assert "topic_match" not in user_message(provider)
-    assert user_message(provider).count(PROMPT_NOT_SET) == 2
+    assert user_message(provider).count(PROMPT_NOT_SET) == 4
     assert ScoreCriterionEnum.TOPIC_MATCH not in without[0].scores
 
     with_topic, provider = rate([clip(0, (3, 5))], [reply((0, rated))], ClipOptions(topic="inflação"))
@@ -99,3 +110,27 @@ def test_the_ratings_order_the_clips_in_the_ranking():
 
     assert [item.title for item in ranked.clips] == ["Clip 1", "Clip 0", "Clip 2"]
     assert ranked.clips[2].score is None
+
+
+def test_a_rating_without_a_reason_is_an_invalid_reply():
+    no_reason = json.dumps({"ratings": [{"clip": 0, "scores": GOOD}]})
+
+    with pytest.raises(LLMInvalidResponseError):
+        rate([clip(0, (3, 5))], [no_reason] * LLM_MAX_ATTEMPTS)
+
+
+def test_the_criterion_goes_into_the_request_block():
+    criterion = SubjectCriterion(counts=["a speaker explains inflation"], does_not_count=["a passing mention"])
+    provider = FakeLLMProvider({PROMPT_CLIP_RATING: [reply((0, GOOD))]})
+
+    rate_clips(LLMClient(provider), [clip(0, (3, 5))], SENTENCES, ClipOptions(topic="inflação"), "pt", criterion)
+
+    user = user_message(provider)
+    request = user[user.index("<request>") : user.index("</request>")]
+    assert "- a speaker explains inflation" in request and "- a passing mention" in request
+
+
+def test_a_subject_of_spaces_asks_for_no_topic_match():
+    _, provider = rate([clip(0, (3, 5))], [reply((0, GOOD))], ClipOptions(topic="   "))
+
+    assert "topic_match" not in user_message(provider)
