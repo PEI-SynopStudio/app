@@ -13,6 +13,7 @@ import { ApiError, HTTP_STATUS } from "../../lib/api";
 import { clipJobErrorMessage, reviewErrorMessage } from "../../lib/clipErrors";
 import {
   CLIP_JOB_TYPE,
+  clipJobResult,
   isJobActive,
   readClips,
   reviewClip,
@@ -40,6 +41,8 @@ const MESSAGES = {
   tryAgain: "Try again",
   empty: "No clips yet. Choose the durations, subject and format, and the AI proposes clips for you to review.",
   emptyGenerating: "The proposals show up here as soon as the AI finishes.",
+  noneOnSubject: "Nothing in the video is about your subject. Try a broader subject, or generate without one.",
+  noneFound: "No excerpt matched the options. Try other durations or a broader subject.",
   failedTitle: "Generating the clips failed",
   cancelledTitle: "The clip generation was cancelled",
   aiNotice:
@@ -150,6 +153,7 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
   const job = useProjectJob(project.id, CLIP_JOB_TYPE, list.job);
   const active = job !== null && isJobActive(job);
   const options = requestedOptions(clips, list.job);
+  const emptyResult = emptyResultMessage(job);
   const approvedIds = useMemo(
     () => clips.filter((clip) => clip.status === "approved").map((clip) => clip.id),
     [clips],
@@ -224,7 +228,7 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
 
       {clips.length === 0 ? (
         <div className="empty" data-enter>
-          <p>{active ? MESSAGES.emptyGenerating : MESSAGES.empty}</p>
+          <p>{active ? MESSAGES.emptyGenerating : (emptyResult ?? MESSAGES.empty)}</p>
           {!active && (
             <Link to={clipSettingsPath(project.id)} className="btn btn--primary btn--sm">
               {MESSAGES.generate}
@@ -234,6 +238,7 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
       ) : (
         <>
           <div className="proposals__intro" data-enter>
+            {emptyResult && <p className="proposals__request">{emptyResult}</p>}
             {options && <p className="proposals__request">{describeOptions(options)}</p>}
             <p className="source__notice">{MESSAGES.aiNotice}</p>
             <div className="toolbar">
@@ -329,6 +334,14 @@ function JobBanner({ projectId, job }: JobBannerProps) {
 function requestedOptions(clips: Clip[], job: Job | null): ClipOptions | null {
   const latest = clips.find((clip) => clip.job_id === job?.job_id) ?? clips[0];
   return latest?.options ?? null;
+}
+
+// The last generation completed without clips: say whether the subject is why.
+// Source: docs/llm-contract.md section 11.3 (zero clips is a completed job).
+function emptyResultMessage(job: Job | null): string | null {
+  const result = clipJobResult(job);
+  if (result === null || result.clipCount > 0) return null;
+  return result.offSubjectCount > 0 ? MESSAGES.noneOnSubject : MESSAGES.noneFound;
 }
 
 function describeOptions(options: ClipOptions): string {
