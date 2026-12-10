@@ -38,6 +38,10 @@ const MESSAGES = {
   playFrom: (clock: string) => `Play from ${clock}`,
 } as const;
 
+// The browser keeps media time to the microsecond and rounds down, so a jump to a word's exact start can land just
+// before it, between words; this much further in, the jump always lands inside the word.
+const SEEK_INTO_WORD_SECONDS = 0.001;
+
 /** Words said without a pause by one speaker: one segment of the transcript, or part of it when the speaker changes. */
 interface Paragraph {
   firstIndex: number;
@@ -116,7 +120,7 @@ export function TranscriptPanel({ projectId, transcript, time, onSeek, onChange 
   const pick = useCallback(
     (index: number) => {
       setFocusIndex(index);
-      onSeekRef.current(words[index].start);
+      onSeekRef.current(words[index].start + SEEK_INTO_WORD_SECONDS);
     },
     [words],
   );
