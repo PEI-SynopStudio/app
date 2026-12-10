@@ -75,7 +75,7 @@ export function reviewErrorMessage(error: unknown): string {
 }
 
 /** Why a clip proposal job failed; the backend's own message stays in job.error_message for support. */
-export function clipJobErrorMessage(job: Job): string {
+export function clipJobErrorMessage(job: Pick<Job, "error_code">): string {
   return (job.error_code && JOB_ERROR_MESSAGES[job.error_code]) || JOB_ERROR_FALLBACK;
 }
 

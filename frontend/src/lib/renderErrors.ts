@@ -53,7 +53,7 @@ export function renderReadErrorMessage(error: unknown): string {
 }
 
 /** Why a render job failed; the backend's own message stays in job.error_message for support. */
-export function renderJobErrorMessage(job: Job): string {
+export function renderJobErrorMessage(job: Pick<Job, "error_code">): string {
   return (job.error_code && JOB_ERROR_MESSAGES[job.error_code]) || JOB_ERROR_FALLBACK;
 }
 
