@@ -1,11 +1,25 @@
+import uuid
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from app.core.config import NOTIFIED_JOB_STATUSES, JobTypeEnum
-from app.database.models import Clip, Job, Notification, Project
+from app.core.config import (
+    ERROR_INVALID_NOTIFICATION_ID,
+    ERROR_NOTIFICATION_NOT_FOUND,
+    NOTIFICATION_LIST_DEFAULT_LIMIT,
+    NOTIFICATION_LIST_MIN_OFFSET,
+    NOTIFIED_JOB_STATUSES,
+    JobTypeEnum,
+)
+from app.database.base import utc_now
+from app.database.models import Clip, Job, Notification, Project, User
 from app.schemas.job import ClipRenderParams
+from app.schemas.notification import NotificationPage, NotificationResponse, NotificationSettings
+
+
+class NotificationNotFoundError(LookupError):
+    pass
 
 
 # Create the notification of a job that completed or failed, in the transaction that ends the job.
@@ -41,3 +55,93 @@ def _clip_position(db: Session, job: Job) -> Optional[int]:
         return None
     clip = db.get(Clip, ClipRenderParams.model_validate(job.parameters).clip_id)
     return clip.position if clip is not None else None
+
+
+# List the user's notifications, newest first, with the counts the bell and the pagination need.
+# Source: T4.39 (the list opens newest first; each user sees only their own).
+def list_notifications(
+    db: Session,
+    user: User,
+    *,
+    limit: int = NOTIFICATION_LIST_DEFAULT_LIMIT,
+    offset: int = NOTIFICATION_LIST_MIN_OFFSET,
+) -> NotificationPage:
+    """Notifications with the same time keep a fixed order (by id), so no page repeats or skips one."""
+    total, unread = db.execute(
+        select(func.count(), func.count().filter(Notification.read_at.is_(None))).where(Notification.user_id == user.id)
+    ).one()
+    rows = db.execute(
+        select(Notification, Project.title, Job.error_code)
+        .join(Project, Project.id == Notification.project_id)
+        .join(Job, Job.id == Notification.job_id)
+        .where(Notification.user_id == user.id)
+        .order_by(Notification.created_at.desc(), Notification.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    items = [_response(notification, title, error_code) for notification, title, error_code in rows]
+    return NotificationPage(items=items, total=total, unread=unread, limit=limit, offset=offset)
+
+
+def mark_read(db: Session, user: User, notification_id: str) -> None:
+    """Opening a notification reads it; one already read keeps the time it was first read."""
+    notification = _own_notification(db, user, notification_id)
+    if notification.read_at is None:
+        notification.read_at = utc_now()
+        db.commit()
+
+
+def mark_all_read(db: Session, user: User) -> None:
+    db.execute(
+        update(Notification)
+        .where(Notification.user_id == user.id, Notification.read_at.is_(None))
+        .values(read_at=utc_now())
+    )
+    db.commit()
+
+
+def delete_notification(db: Session, user: User, notification_id: str) -> None:
+    db.delete(_own_notification(db, user, notification_id))
+    db.commit()
+
+
+def delete_read_notifications(db: Session, user: User) -> None:
+    """The unread notifications stay, so nothing the user has not seen is lost."""
+    db.execute(delete(Notification).where(Notification.user_id == user.id, Notification.read_at.is_not(None)))
+    db.commit()
+
+
+def read_settings(user: User) -> NotificationSettings:
+    return NotificationSettings(email_enabled=user.email_notifications)
+
+
+def update_settings(db: Session, user: User, settings: NotificationSettings) -> NotificationSettings:
+    user.email_notifications = settings.email_enabled
+    db.commit()
+    return read_settings(user)
+
+
+def _own_notification(db: Session, user: User, notification_id: str) -> Notification:
+    """Someone else's notification answers like a missing one, so its existence is not revealed (MS3 §1.1.6)."""
+    try:
+        parsed_id = uuid.UUID(notification_id)
+    except (ValueError, AttributeError, TypeError):
+        raise ValueError(ERROR_INVALID_NOTIFICATION_ID.format(notification_id=notification_id))
+    notification = db.get(Notification, parsed_id)
+    if notification is None or notification.user_id != user.id:
+        raise NotificationNotFoundError(ERROR_NOTIFICATION_NOT_FOUND.format(notification_id=notification_id))
+    return notification
+
+
+def _response(notification: Notification, project_title: str, error_code) -> NotificationResponse:
+    return NotificationResponse(
+        id=notification.id,
+        project_id=notification.project_id,
+        project_title=project_title,
+        job_type=notification.job_type,
+        outcome=notification.outcome,
+        error_code=error_code,
+        clip_position=notification.clip_position,
+        read=notification.read_at is not None,
+        created_at=notification.created_at,
+    )

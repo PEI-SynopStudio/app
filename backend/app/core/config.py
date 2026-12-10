@@ -1434,6 +1434,20 @@ NOTIFICATIONS_USER_CREATED_INDEX = "ix_notifications_user_id_created_at"
 NOTIFICATION_EMAIL_NO_ATTEMPTS = 0
 # Only these endings notify; a job the user cancelled notifies nobody.
 NOTIFIED_JOB_STATUSES = (JobStatusEnum.COMPLETED, JobStatusEnum.FAILED)
+NOTIFICATIONS_ROUTE_PREFIX = "/notifications"
+NOTIFICATIONS_ROUTE_TAG = "notifications"
+NOTIFICATION_ROUTE = "/{notification_id}"
+NOTIFICATION_READ_ROUTE = "/{notification_id}/read"
+NOTIFICATIONS_READ_ALL_ROUTE = "/read-all"
+# The read notifications, as a collection to delete.
+NOTIFICATIONS_READ_ROUTE = "/read"
+NOTIFICATION_SETTINGS_ROUTE = "/settings"
+NOTIFICATION_LIST_MIN_LIMIT = 1
+NOTIFICATION_LIST_DEFAULT_LIMIT = 20
+NOTIFICATION_LIST_MAX_LIMIT = 100
+NOTIFICATION_LIST_MIN_OFFSET = 0
+ERROR_INVALID_NOTIFICATION_ID = "Invalid notification ID: {notification_id!r}"
+ERROR_NOTIFICATION_NOT_FOUND = "Notification not found: {notification_id}"
 
 
 class NotificationEmailStatus(str, Enum):
