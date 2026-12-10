@@ -21,10 +21,12 @@ export function useNotifications(limit: number = BELL_PAGE_SIZE): NotificationsS
   const [state, setState] = useState<NotificationsState>({ status: "loading" });
   // Only the answer to the latest read counts: an older one arriving late would show a stale list.
   const latest = useRef(0);
+  // How many to show; a ref, so asking for more reads the list again without opening the socket again.
+  const limitRef = useRef(limit);
 
   const load = useCallback(() => {
     const request = ++latest.current;
-    fetchNotifications(0, limit).then(
+    fetchNotifications(0, limitRef.current).then(
       (page) => {
         if (request !== latest.current) return;
         setState({ status: "ready", items: page.items, unread: page.unread, total: page.total });
@@ -35,7 +37,7 @@ export function useNotifications(limit: number = BELL_PAGE_SIZE): NotificationsS
         setState((current) => (current.status === "ready" ? current : { status: "failed" }));
       },
     );
-  }, [limit]);
+  }, []);
 
   const add = useCallback(
     (notification: AppNotification) => {
@@ -44,17 +46,22 @@ export function useNotifications(limit: number = BELL_PAGE_SIZE): NotificationsS
         if (current.status !== "ready" || current.items.some((item) => item.id === notification.id)) return current;
         return {
           status: "ready",
-          items: [notification, ...current.items].slice(0, limit),
+          items: [notification, ...current.items].slice(0, limitRef.current),
           unread: current.unread + (notification.read ? 0 : 1),
           total: current.total + 1,
         };
       });
     },
-    [limit],
+    [],
   );
 
+  // The first read, and another whenever the page asks for more.
   useEffect(() => {
+    limitRef.current = limit;
     load();
+  }, [limit, load]);
+
+  useEffect(() => {
     const stopWatching = watchNotifications(load, add);
     const stopListening = onNotificationsChanged(load);
     return () => {

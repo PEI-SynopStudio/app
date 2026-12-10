@@ -7,6 +7,7 @@ export const PATHS = {
   signup: "/signup",
   app: "/app",
   newProject: "/app/new",
+  notifications: "/app/notifications",
   settings: "/app/settings",
 } as const;
 

@@ -7,7 +7,7 @@ import {
   notificationMessage,
   type AppNotification,
 } from "../lib/notifications";
-import { projectPath } from "../lib/paths";
+import { PATHS, projectPath } from "../lib/paths";
 import { formatDateTime } from "../lib/utils";
 import { IconBell } from "./Icons";
 
@@ -19,6 +19,7 @@ const TEXT = {
   failed: "Your notifications couldn't be loaded. Check your connection.",
   empty: "No notifications yet. You'll see one here whenever a video, a transcript or your clips are ready.",
   unread: "Unread",
+  viewAll: "View all notifications",
 } as const;
 
 // Above this the badge shows "9+"; the exact number is in the button's label.
@@ -111,6 +112,9 @@ export function NotificationBell() {
             </p>
           )}
           <PanelBody state={state} onOpen={handleOpen} />
+          <Link to={PATHS.notifications} className="notification-panel__footer">
+            {TEXT.viewAll}
+          </Link>
         </div>
       )}
     </div>

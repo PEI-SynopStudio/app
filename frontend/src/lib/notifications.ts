@@ -22,6 +22,8 @@ const ROUTES = {
 /** The bell shows the newest few; the page asks for more at a time (the backend allows up to 100). */
 export const BELL_PAGE_SIZE = 8;
 export const NOTIFICATIONS_PAGE_SIZE = 20;
+/** The most one read returns (NOTIFICATION_LIST_MAX_LIMIT in backend/app/core/config.py). */
+export const NOTIFICATIONS_MAX_SHOWN = 100;
 
 // A clip's position counts from 0; people count clips from 1, as in the download names.
 const CLIP_NUMBER_OFFSET = 1;
@@ -71,23 +73,23 @@ export function fetchNotifications(
 
 export async function markNotificationRead(id: string): Promise<void> {
   await apiFetch<void>(ROUTES.markRead(id), { method: "POST" });
-  announceChange();
+  refreshNotifications();
 }
 
 export async function markAllNotificationsRead(): Promise<void> {
   await apiFetch<void>(ROUTES.readAll, { method: "POST" });
-  announceChange();
+  refreshNotifications();
 }
 
 export async function deleteNotification(id: string): Promise<void> {
   await apiFetch<void>(ROUTES.one(id), { method: "DELETE" });
-  announceChange();
+  refreshNotifications();
 }
 
 /** The unread ones stay. */
 export async function deleteReadNotifications(): Promise<void> {
   await apiFetch<void>(ROUTES.read, { method: "DELETE" });
-  announceChange();
+  refreshNotifications();
 }
 
 export function fetchNotificationSettings(): Promise<NotificationSettings> {
@@ -153,6 +155,7 @@ export function notificationDetail(notification: AppNotification): string | null
   }
 }
 
-function announceChange(): void {
+/** Makes every list of notifications in this tab read them again: after a change, or to try a failed read again. */
+export function refreshNotifications(): void {
   window.dispatchEvent(new Event(CHANGED_EVENT));
 }

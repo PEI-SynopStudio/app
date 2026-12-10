@@ -8,6 +8,7 @@ import { ClipDetail } from "./pages/app/ClipDetail";
 import { ClipProposals } from "./pages/app/ClipProposals";
 import { ClipSettings } from "./pages/app/ClipSettings";
 import { NewProject } from "./pages/app/NewProject";
+import { Notifications } from "./pages/app/Notifications";
 import { ProjectDetail } from "./pages/app/ProjectDetail";
 import { ProjectHistory } from "./pages/app/ProjectHistory";
 import { Projects } from "./pages/app/Projects";
@@ -59,6 +60,7 @@ export const router = createBrowserRouter([
               { path: "projects/:projectId/clips", element: <ClipProposals /> },
               { path: "projects/:projectId/clips/new", element: <ClipSettings /> },
               { path: "projects/:projectId/clips/:clipId", element: <ClipDetail /> },
+              { path: "notifications", element: <Notifications /> },
               { path: "settings", element: <Settings /> },
             ],
           },
