@@ -51,6 +51,7 @@ from app.schemas.job import (
     TranscriptionParams,
 )
 from app.services.audit.audit import record_audit
+from app.services.notifications.notifications import record_job_notification
 from app.services.projects.projects import require_ingestion_allowed
 from app.services.storage.object_storage import ObjectStorage
 from app.services.workflow.dispatcher import JobDispatcher
@@ -309,6 +310,7 @@ def apply_job_event(
         record_transcription_outcome(db, job, open_object_storage)
         record_clip_proposal_outcome(db, job, open_object_storage)
         record_clip_render_outcome(db, job, open_object_storage)
+        record_job_notification(db, job)
     elif result.outcome == ApplyOutcome.REJECTED:
         logger.warning(LOG_JOB_EVENT_REJECTED, event.job_id, result.reason)
     db.commit()
@@ -401,6 +403,7 @@ def _set_status(
     record_transcription_outcome(db, job)
     record_clip_proposal_outcome(db, job)
     record_clip_render_outcome(db, job)
+    record_job_notification(db, job)
 
 
 def _snapshot(job: Job) -> JobSnapshot:

@@ -1432,6 +1432,8 @@ TABLE_NOTIFICATIONS = "notifications"
 # A user's notifications are always read newest first.
 NOTIFICATIONS_USER_CREATED_INDEX = "ix_notifications_user_id_created_at"
 NOTIFICATION_EMAIL_NO_ATTEMPTS = 0
+# Only these endings notify; a job the user cancelled notifies nobody.
+NOTIFIED_JOB_STATUSES = (JobStatusEnum.COMPLETED, JobStatusEnum.FAILED)
 
 
 class NotificationEmailStatus(str, Enum):
