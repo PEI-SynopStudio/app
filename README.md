@@ -35,14 +35,15 @@ porta 80 só redireciona para HTTPS.
 | Endereço | Serviço |
 | --- | --- |
 | https://localhost | Frontend (Vite, com hot reload) |
-| https://localhost/api | Backend (FastAPI), incluindo o WebSocket `/api/projects/{id}/progress`; documentação em https://localhost/api/docs |
+| https://localhost/api | Backend (FastAPI), incluindo os WebSockets `/api/projects/{id}/progress` e `/api/notifications/ws`; documentação em https://localhost/api/docs |
 | https://media.localhost | Links assinados dos vídeos e da waveform (SeaweedFS; só GET e HEAD) |
 | https://auth.localhost | Páginas de entrada, registo e conta (Keycloak; só `/realms/` e `/resources/`) |
 | http://localhost:8080/admin | Consola de administração do Keycloak (fora do Traefik) |
+| http://localhost:8025 | Mailpit: os emails que a app envia em desenvolvimento (nada sai da máquina) |
 
 Em desenvolvimento, o `docker-compose.override.yml` (carregado automaticamente) publica também a porta de cada serviço,
-só em `127.0.0.1`: Vite 5173, backend 8000, Postgres 5432, RabbitMQ 5672 e 15672 (interface), SeaweedFS 8333, Ollama 11434. É o que
-os testes usam.
+só em `127.0.0.1`: Vite 5173, backend 8000, Postgres 5432, RabbitMQ 5672 e 15672 (interface), SeaweedFS 8333, Ollama 11434,
+Mailpit 8025 (interface) e 1025 (SMTP). É o que os testes usam.
 
 ### Depois de mudar para HTTPS (ou de mudar `APP_PUBLIC_URL`)
 
@@ -146,7 +147,7 @@ DEBUG (`LOG_LEVEL=DEBUG`); usar apenas com a aula de teste.
 
 ## Dataset de avaliação
 
-O dataset de referência da avaliação da IA (T4.27) fica na pasta partilhada da equipa, nunca no git: três gravações
+O dataset de referência da avaliação da IA fica na pasta partilhada da equipa, nunca no git: três gravações
 com permissão documentada (aula, debate, conferência), 5 minutos de cada uma transcritos à mão com quem fala quando, e
 5 bons clips por gravação. O formato, as regras de transcrição e o que conta como bom clip estão em
 `docs/evaluation-dataset.md`; o modelo a copiar é `backend/tests/data/evaluation/example_annotation.json`.
