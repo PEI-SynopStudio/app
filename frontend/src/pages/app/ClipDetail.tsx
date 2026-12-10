@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 import { ClipPlayer } from "../../components/ClipPlayer";
 import { IconArrowLeft, IconScissors, IconShare } from "../../components/Icons";
 import { ShareDialog } from "../../components/ShareDialog";
-import { TranscriptPanel } from "../../components/TranscriptPanel";
+import { ClipTranscriptPanel } from "../../components/ClipTranscriptPanel";
 import { clipLength, getClip, placeScenes, type Clip, type Project } from "../../data/mock";
 import { LANGUAGES, type Language } from "../../data/options";
 import { cueAt, getTranscripts } from "../../data/transcripts";
@@ -169,7 +169,7 @@ function ClipView({ project, clip }: { project: Project; clip: Clip }) {
         </section>
 
         <div className="clip-detail__transcript">
-          <TranscriptPanel
+          <ClipTranscriptPanel
             transcripts={transcripts}
             time={playback.time}
             onSeek={playback.seek}

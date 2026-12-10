@@ -4,7 +4,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.core.config import PROJECT_AUTHOR_MAX_LENGTH, TRANSCRIPT_WORD_MAX_LENGTH, AuditAction, JobErrorCodeEnum
+from app.core.config import (
+    DEFAULT_LOW_CONFIDENCE_THRESHOLD,
+    PROJECT_AUTHOR_MAX_LENGTH,
+    TRANSCRIPT_WORD_MAX_LENGTH,
+    AuditAction,
+    JobErrorCodeEnum,
+    get_settings,
+)
 from app.core.exceptions import JobDispatchError
 from app.database.models import AuditLog, Project, TranscriptSpeaker
 from app.main import app
@@ -108,6 +115,23 @@ def test_each_word_has_its_position_and_no_speaker_without_diarization(client, s
         (2, "Em", None),
         (3, "2024.", None),
     ]
+
+
+def test_the_low_confidence_threshold_is_the_configured_default(client, stored):
+    body = client.get(f"/projects/{stored}/transcript").json()
+
+    assert body["low_confidence_threshold"] == DEFAULT_LOW_CONFIDENCE_THRESHOLD
+
+
+def test_the_low_confidence_threshold_can_be_changed_per_environment(client, stored, monkeypatch):
+    monkeypatch.setenv("LOW_CONFIDENCE_THRESHOLD", "0.8")
+    get_settings.cache_clear()
+    try:
+        body = client.get(f"/projects/{stored}/transcript").json()
+    finally:
+        get_settings.cache_clear()
+
+    assert body["low_confidence_threshold"] == 0.8
 
 
 def test_a_time_range_keeps_the_positions_of_the_whole_transcript(client, stored):

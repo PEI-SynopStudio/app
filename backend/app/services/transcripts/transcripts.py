@@ -21,6 +21,7 @@ from app.core.config import (
     SENTENCE_WORD_SEPARATOR,
     AuditAction,
     MediaAssetStatus,
+    get_settings,
 )
 from app.core.exceptions import ConflictError
 from app.database.models import (
@@ -84,6 +85,7 @@ def read_transcript(
         **schema.TranscriptMetadata.model_validate(transcript).model_dump(),
         diarization_status=transcript.diarization_status,
         speaker_count=transcript.speaker_count,
+        low_confidence_threshold=get_settings().low_confidence_threshold,
         speakers=[transcript_api.TranscriptSpeakerResponse.model_validate(speaker) for speaker in transcript.speakers],
         segments=[segment for segment in segments if _overlaps(segment, start, end)],
         sentences=[sentence for sentence in sentences if _overlaps(sentence, start, end)],
