@@ -12,7 +12,7 @@ import { DEFAULT_CAPTIONS, LANGUAGES, type AspectRatio, type CaptionSettings, ty
 import { usePageEnter } from "../../hooks/useMotion";
 import { CLIP_TOPIC_MAX_LENGTH } from "../../lib/clips";
 import { shake, useGSAP } from "../../lib/gsap";
-import { projectVideoPath } from "../../lib/paths";
+import { projectPath } from "../../lib/paths";
 import {
   createProject,
   createProjectErrorMessage,
@@ -76,9 +76,9 @@ export function NewProject() {
     setSubmitError(null);
     try {
       const project = await createProject(data);
-      // The import runs outside this page, so it goes on while the project's video page shows it.
+      // The import runs outside this page, so it goes on while the Video section of the project's page shows it.
       startIngestion(project.id, ingestionSourceOf(video), toTimecodes(importRange));
-      navigate(projectVideoPath(project.id));
+      navigate(projectPath(project.id));
     } catch (error) {
       setSubmitError(createProjectErrorMessage(error));
       setSubmitting(false);

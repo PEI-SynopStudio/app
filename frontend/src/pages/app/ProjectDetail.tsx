@@ -1,62 +1,33 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ConfirmDialog } from "../../components/Dialog";
 import { IconArrowLeft, IconTrash } from "../../components/Icons";
+import { ProjectVideoPanel } from "../../components/ProjectVideoPanel";
 import { StatusBadge } from "../../components/StatusBadge";
 import { captionStyleLabel, languageLabel } from "../../data/options";
 import { useDeleteProject } from "../../hooks/useDeleteProject";
-import { useIngestionJob } from "../../hooks/useIngestionJob";
 import { usePageEnter } from "../../hooks/useMotion";
-import { useProjectIngestion } from "../../hooks/useProjectIngestion";
 import { ApiError, HTTP_STATUS } from "../../lib/api";
-import { readPendingUpload } from "../../lib/chunkedUpload";
 import { clipJobErrorMessage } from "../../lib/clipErrors";
 import { isJobActive, readClips, type ClipList } from "../../lib/clips";
-import { newestJob, readIngestion, type IngestionOverview, type Job, type JobStatus } from "../../lib/ingestion";
-import { jobErrorMessage } from "../../lib/ingestionErrors";
-import { clipSettingsPath, PATHS, projectClipsPath, projectHistoryPath, projectVideoPath } from "../../lib/paths";
+import { readIngestion, type IngestionOverview } from "../../lib/ingestion";
+import { clipSettingsPath, PATHS, projectClipsPath, projectHistoryPath } from "../../lib/paths";
 import {
   fetchProject,
   licenseTypeLabel,
   type Project,
   type ProjectStatus,
 } from "../../lib/projects";
-import { type IngestionTask } from "../../lib/uploadManager";
 import { formatDate, formatTime, plural } from "../../lib/utils";
 
-// A job the server is still on: the import has started.
-const ACTIVE_STATUSES: readonly JobStatus[] = ["pending", "queued", "processing"];
 // The recording date has no time: read at local midnight, so it never shows as the day before.
 const LOCAL_MIDNIGHT = "T00:00:00";
 const SPEAKER_SEPARATOR = ", ";
-const PERCENT = 100;
 
 const MESSAGES = {
   loading: "Loading the project…",
   missing: "This project does not exist or has been removed.",
   loadFailed: "The project couldn't be loaded. Check your connection and try again.",
-} as const;
-
-const VIDEO = {
-  uploading: "Uploading the video",
-  submitting: "Starting the import…",
-  notStarted: "The import didn't start",
-  interrupted: "The upload was interrupted",
-  interruptedText: "Choose the same file again on the video page to continue from where it stopped.",
-  importing: "Importing the video",
-  waiting: "Waiting for the server to pick it up…",
-  ready: "Video ready",
-  failed: "The import failed",
-  cancelled: "The import was cancelled",
-  none: "No video yet",
-  noneText: "Add the long recording this project's clips are cut from.",
-} as const;
-
-const VIDEO_ACTIONS = {
-  follow: "Follow the import",
-  resume: "Resume the upload",
-  open: "Open the video page",
-  choose: "Choose a video",
 } as const;
 
 const CLIPS = {
@@ -103,12 +74,6 @@ interface ClipsState {
   actions: ClipsAction[];
 }
 
-interface VideoState {
-  title: string;
-  text: string | null;
-  action: string;
-}
-
 /** A project: its settings, its FR01 metadata, where its video stands and its clips. */
 export function ProjectDetail() {
   const { projectId = "" } = useParams();
@@ -135,6 +100,9 @@ export function ProjectDetail() {
     };
   }, [projectId, version]);
 
+  // Reads the project and its video again; the page stays as it is until the answer arrives.
+  const reload = useCallback(() => setVersion((current) => current + 1), []);
+
   if (load.status === "loading") {
     return (
       <div className="page" aria-busy="true">
@@ -148,11 +116,7 @@ export function ProjectDetail() {
         <div className="empty">
           <p>{load.status === "missing" ? MESSAGES.missing : MESSAGES.loadFailed}</p>
           {load.status === "failed" ? (
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() => setVersion((current) => current + 1)}
-            >
+            <button type="button" className="btn btn--ghost btn--sm" onClick={reload}>
               Try again
             </button>
           ) : (
@@ -164,15 +128,16 @@ export function ProjectDetail() {
       </div>
     );
   }
-  return <ProjectView key={load.project.id} project={load.project} overview={load.overview} />;
+  return <ProjectView key={load.project.id} project={load.project} overview={load.overview} onReload={reload} />;
 }
 
 interface ProjectViewProps {
   project: Project;
   overview: IngestionOverview | null;
+  onReload: () => void;
 }
 
-function ProjectView({ project, overview }: ProjectViewProps) {
+function ProjectView({ project, overview, onReload }: ProjectViewProps) {
   const navigate = useNavigate();
   const pageRef = useRef<HTMLDivElement>(null);
   const [confirming, setConfirming] = useState(false);
@@ -244,7 +209,12 @@ function ProjectView({ project, overview }: ProjectViewProps) {
         <h2 className="detail-section__title" id="video-title">
           Video
         </h2>
-        <VideoPanel projectId={project.id} overview={overview} />
+        <ProjectVideoPanel
+          projectId={project.id}
+          job={overview?.job ?? null}
+          metadata={overview?.metadata ?? null}
+          onReload={onReload}
+        />
       </section>
 
       <section className="detail-section" aria-labelledby="rights-title" data-enter>
@@ -300,77 +270,6 @@ function ProjectView({ project, overview }: ProjectViewProps) {
       />
     </div>
   );
-}
-
-interface VideoPanelProps {
-  projectId: string;
-  overview: IngestionOverview | null;
-}
-
-/** Where the project's video stands; the video page is where it is imported, resumed or replaced (FR02). */
-function VideoPanel({ projectId, overview }: VideoPanelProps) {
-  const task = useProjectIngestion(projectId);
-  // Read once, like the video page: that page is where an interrupted upload is resumed or discarded.
-  const [hasPending] = useState(() => readPendingUpload(projectId) !== null);
-  const known = newestJob(task?.phase === "started" ? task.job : null, overview?.job ?? null);
-  const job = useIngestionJob(projectId, known);
-  const video = videoStateOf(task, hasPending, job, overview);
-
-  return (
-    <div className="ingestion-status">
-      <div>
-        <p className="ingestion-status__title">{video.title}</p>
-        {video.text && <p className="ingestion-status__text">{video.text}</p>}
-      </div>
-      <div className="ingestion-status__actions">
-        <Link to={projectVideoPath(projectId)} className="btn btn--ghost btn--sm">
-          {video.action}
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-function videoStateOf(
-  task: IngestionTask | null,
-  hasPending: boolean,
-  job: Job | null,
-  overview: IngestionOverview | null,
-): VideoState {
-  if (task) {
-    if ("fileName" in task) {
-      const percent = task.totalBytes > 0 ? Math.floor((task.sentBytes / task.totalBytes) * PERCENT) : 0;
-      return { title: VIDEO.uploading, text: `${task.fileName} · ${percent}%`, action: VIDEO_ACTIONS.follow };
-    }
-    if (task.phase === "submitting") return { title: VIDEO.submitting, text: null, action: VIDEO_ACTIONS.follow };
-    if (task.phase === "failed") return { title: VIDEO.notStarted, text: task.message, action: VIDEO_ACTIONS.open };
-  }
-  // An import running in this tab owns the record: a copy read when the page opened no longer counts.
-  if (hasPending && !task) {
-    return { title: VIDEO.interrupted, text: VIDEO.interruptedText, action: VIDEO_ACTIONS.resume };
-  }
-
-  if (!job) return { title: VIDEO.none, text: VIDEO.noneText, action: VIDEO_ACTIONS.choose };
-  if (ACTIVE_STATUSES.includes(job.status)) {
-    const text =
-      job.status === "processing" && job.message ? `${job.message} · ${Math.floor(job.progress)}%` : VIDEO.waiting;
-    return { title: VIDEO.importing, text, action: VIDEO_ACTIONS.follow };
-  }
-  if (job.status === "completed") {
-    const duration = overview?.metadata?.duration_seconds ?? null;
-    return { title: VIDEO.ready, text: duration === null ? null : formatTime(duration), action: VIDEO_ACTIONS.open };
-  }
-  if (job.status === "failed") {
-    return { title: VIDEO.failed, text: jobErrorMessage(job), action: VIDEO_ACTIONS.choose };
-  }
-  return { title: VIDEO.cancelled, text: null, action: VIDEO_ACTIONS.choose };
-  /*
-  ** The job updated last: the one this tab started, or the one read from the server. 
-  function newest(a: Job | null, b: Job | null): Job | null {
-    if (!a || !b) return a ?? b;
-    return Date.parse(a.updated_at) >= Date.parse(b.updated_at) ? a : b;
-  }
-  */
 }
 
 interface ClipsPanelProps {

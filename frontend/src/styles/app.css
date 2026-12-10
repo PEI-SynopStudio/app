@@ -425,6 +425,11 @@
   color: var(--c-accent);
 }
 
+.project-card__meta .badge--ingested,
+.project-card__meta .badge--transcribed {
+  color: var(--c-success);
+}
+
 /* ---------- Novo projeto ---------- */
 .form {
   display: grid;
@@ -896,6 +901,11 @@
 .detail-header__meta .badge--ingestion_failed,
 .detail-header__meta .badge--transcription_failed {
   color: var(--c-accent);
+}
+
+.detail-header__meta .badge--ingested,
+.detail-header__meta .badge--transcribed {
+  color: var(--c-success);
 }
 
 .detail-section {
@@ -1651,6 +1661,20 @@
   color: var(--muted);
 }
 
+.settings-projects__meta .badge {
+  color: var(--fg);
+}
+
+.settings-projects__meta .badge--ingestion_failed,
+.settings-projects__meta .badge--transcription_failed {
+  color: var(--c-accent);
+}
+
+.settings-projects__meta .badge--ingested,
+.settings-projects__meta .badge--transcribed {
+  color: var(--c-success);
+}
+
 .settings-projects__item .btn {
   flex-shrink: 0;
 }
@@ -1736,6 +1760,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* The project's video: import, progress and player (T4.5). Narrow, so the 16:9 player stays a sensible height. */
+.project-video {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
 }
 
 .video-player {

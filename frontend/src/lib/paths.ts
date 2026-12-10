@@ -63,14 +63,9 @@ export function safeNextPath(next: string | null): string {
   return url.pathname + url.search + url.hash;
 }
 
-/** A project's page: its settings, its licence metadata, where its video stands and its clips. */
+/** A project's page: its settings, its licence metadata, its video (import, progress, player) and its clips. */
 export function projectPath(projectId: string): string {
   return `${PATHS.app}/projects/${projectId}`;
-}
-
-/** A project's video page: its upload or link import and the state of its ingestion. */
-export function projectVideoPath(projectId: string): string {
-  return `${projectPath(projectId)}/video`;
 }
 
 /** A project's history: who did what and when (FR18, T4.25). */
