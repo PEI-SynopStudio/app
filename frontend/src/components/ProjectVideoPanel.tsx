@@ -23,6 +23,8 @@ import { VideoSourceField, type VideoSource } from "./VideoSourceField";
 
 // A job the server is still on: the import has started.
 const ACTIVE_STATUSES: readonly JobStatus[] = ["pending", "queued", "processing"];
+// Job statuses that change the project's status (backend/app/services/workflow/ingestion_results.py).
+const PROJECT_STATUS_STEPS: readonly JobStatus[] = ["processing", "completed", "failed", "cancelled"];
 
 const MESSAGES = {
   sourceMissing: "Add a video file or a link to continue.",
@@ -70,12 +72,13 @@ export function ProjectVideoPanel({ projectId, job: loadedJob, metadata, onReloa
   const job = useIngestionJob(projectId, known);
   const view = viewOf(task, pending, job, metadata);
 
-  // The video finished while the panel was open: read its metadata again, only the server has it.
-  const finishedHere =
-    job?.status === "completed" && !(loadedJob?.job_id === job.job_id && loadedJob.status === "completed");
+  // The project's status and the video's metadata follow its ingestion job, and only the server has them: read the
+  // project again when the job moves on while the panel is open (a new import starts, finishes, fails or is cancelled).
+  const step = stepOf(job);
+  const changedHere = job !== null && PROJECT_STATUS_STEPS.includes(job.status) && step !== stepOf(loadedJob);
   useEffect(() => {
-    if (finishedHere) onReload();
-  }, [finishedHere, onReload]);
+    if (changedHere) onReload();
+  }, [changedHere, step, onReload]);
 
   function cancel() {
     cancelIngestion(projectId);
@@ -181,6 +184,11 @@ function viewOf(
   if (job?.status === "failed") return { kind: "failed", message: jobErrorMessage(job) };
   if (job?.status === "cancelled") return { kind: "cancelled" };
   return { kind: "pick" };
+}
+
+/** "job id:status": changes when a new job starts or the job changes status, not on every progress report. */
+function stepOf(job: Job | null): string | null {
+  return job && `${job.job_id}:${job.status}`;
 }
 
 /** "1:12:48 · 1920×1080 · mov,mp4,m4a,3gp,3g2,mj2" */
