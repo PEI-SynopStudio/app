@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation } from "react-router";
 import { useCurrentUser } from "../auth/useCurrentUser";
 import { IconGrid, IconLogout, IconPlus, IconSliders, IconText, type IconProps } from "../components/Icons";
 import { Logo } from "../components/Logo";
+import { NotificationBell } from "../components/NotificationBell";
 import { useMotion } from "../hooks/useMotion";
 import { signOut } from "../lib/auth";
 import { DURATION, EASE, Flip, gsap, prefersReducedMotion, useGSAP } from "../lib/gsap";
@@ -100,6 +101,7 @@ export function AppLayout() {
       <aside className="app-sidebar" ref={sidebarRef}>
         <div className="app-sidebar__logo" data-nav-item>
           <Logo to="/app" />
+          <NotificationBell />
         </div>
 
         <nav className="app-nav" aria-label="Application">
