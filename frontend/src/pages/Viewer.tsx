@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 import { Link, useParams } from "react-router";
 import { ClipPlayer } from "../components/ClipPlayer";
 import { Logo } from "../components/Logo";
-import { TranscriptPanel } from "../components/TranscriptPanel";
+import { ClipTranscriptPanel } from "../components/ClipTranscriptPanel";
 import { clipLength, getSharedClip, type SharedClip } from "../data/mock";
 import { cueAt, getTranscripts } from "../data/transcripts";
 import { usePageEnter } from "../hooks/useMotion";
@@ -81,7 +81,7 @@ function SharedClipView({ project, clip, sharedBy }: SharedClip) {
           <p>Made with SynopStudio.</p>
         </div>
 
-        <TranscriptPanel
+        <ClipTranscriptPanel
           transcripts={transcripts}
           time={playback.time}
           onSeek={playback.seek}
