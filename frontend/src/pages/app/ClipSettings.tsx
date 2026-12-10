@@ -34,7 +34,7 @@ import {
 } from "../../lib/clips";
 import { newestJob, type Job, type JobStatus } from "../../lib/ingestion";
 import { watchJobProgress } from "../../lib/jobProgress";
-import { PATHS, projectClipsPath, projectPath, projectVideoPath } from "../../lib/paths";
+import { PATHS, projectClipsPath, projectPath } from "../../lib/paths";
 import { fetchProject, type Project, type ProjectStatus } from "../../lib/projects";
 import { plural } from "../../lib/utils";
 import { clearCustomValidity, validateForm } from "../../lib/validation";
@@ -60,7 +60,7 @@ const MESSAGES = {
   failedTitle: "The last generation failed",
   cancelledTitle: "The last generation was cancelled",
   cancelledText: "Generate the clips again when you're ready.",
-  openVideo: "Open the video page",
+  openVideo: "Go to the project's video",
   cancel: "Cancel",
   submit: "Generate clips",
   submitting: "Starting…",
@@ -68,7 +68,7 @@ const MESSAGES = {
 
 type Waiting = Exclude<ProjectStatus, "transcribed">;
 
-// Why clips can't be generated yet, and whether the video page is where to act.
+// Why clips can't be generated yet, and whether the project's Video section is where to act.
 const TRANSCRIPT_NOTICES: Record<Waiting, { title: string; text: string; toVideo: boolean }> = {
   draft: {
     title: "This project has no video yet",
@@ -87,7 +87,7 @@ const TRANSCRIPT_NOTICES: Record<Waiting, { title: string; text: string; toVideo
   },
   ingestion_failed: {
     title: "The video couldn't be imported",
-    text: "Clips are cut from the video's transcript. Import the video again on the video page.",
+    text: "Clips are cut from the video's transcript. Import the video again on the project's page.",
     toVideo: true,
   },
   transcribing: {
@@ -97,7 +97,7 @@ const TRANSCRIPT_NOTICES: Record<Waiting, { title: string; text: string; toVideo
   },
   transcription_failed: {
     title: "The video couldn't be transcribed",
-    text: "Clips are cut from the transcript. Import the video again on the video page to transcribe it once more.",
+    text: "Clips are cut from the transcript. Import the video again on the project's page to transcribe it once more.",
     toVideo: true,
   },
 };
@@ -365,7 +365,7 @@ function TranscriptNotice({ projectId, status, onStatus }: TranscriptNoticeProps
       title={notice.title}
       actions={
         notice.toVideo ? (
-          <Link to={projectVideoPath(projectId)} className="btn btn--ghost btn--sm">
+          <Link to={projectPath(projectId)} className="btn btn--ghost btn--sm">
             {MESSAGES.openVideo}
           </Link>
         ) : undefined
