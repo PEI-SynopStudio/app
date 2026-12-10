@@ -1426,6 +1426,21 @@ ERROR_TRANSCRIPT_SPEAKER_NAME_TAKEN = "Speaker {label} is already called {name!r
 AUDIT_DETAIL_SPEAKER_LABEL = "speaker_label"
 AUDIT_DETAIL_OLD_NAME = "old_name"
 AUDIT_DETAIL_NEW_NAME = "new_name"
+
+# --- Notifications (T4.39) ---
+TABLE_NOTIFICATIONS = "notifications"
+# A user's notifications are always read newest first.
+NOTIFICATIONS_USER_CREATED_INDEX = "ix_notifications_user_id_created_at"
+NOTIFICATION_EMAIL_NO_ATTEMPTS = 0
+
+
+class NotificationEmailStatus(str, Enum):
+    """Where the optional email of a notification stands; a notification without an email has none."""
+    PENDING = "pending"  # waiting in the queue of the email sender
+    SENT = "sent"
+    FAILED = "failed"  # every attempt failed; the job is never changed
+
+
 # --- Evaluation dataset (T4.26, docs/evaluation-dataset.md) ---
 class RecordingKindEnum(str, Enum):
     """Kind of recording in the evaluation dataset; the dataset holds one of each."""
