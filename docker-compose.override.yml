@@ -11,6 +11,14 @@ services:
   backend:
     ports:
       - "127.0.0.1:8000:8000"
+    environment:
+      # The emails go to Mailpit unless .env names another SMTP server.
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+    depends_on:
+      mailpit:
+        condition: service_started
 
   postgres:
     ports:
@@ -24,6 +32,14 @@ services:
   seaweedfs:
     ports:
       - "127.0.0.1:8333:8333"
+
+  # Catches every email of the app; read them at http://localhost:8025. Nothing leaves the machine.
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    ports:
+      - "127.0.0.1:8025:8025"  # web interface and its API
+      - "127.0.0.1:1025:1025"  # SMTP, for the tests run on the host
+    restart: unless-stopped
 
   ollama:
     ports:

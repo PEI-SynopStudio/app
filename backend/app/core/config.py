@@ -63,6 +63,11 @@ DEFAULT_API_PUBLIC_PATH = "/api"
 DEFAULT_IDP_TIMEOUT_SECONDS = 10
 DEFAULT_LOGIN_REQUEST_TTL_SECONDS = 10 * 60
 DEFAULT_REAUTH_MAX_AGE_SECONDS = 5 * 60
+# SMTP of the notification emails (T4.39); without SMTP_HOST no email is sent.
+DEFAULT_SMTP_PORT = 587
+DEFAULT_SMTP_STARTTLS = "true"
+DEFAULT_SMTP_FROM = "SynopStudio <no-reply@localhost>"
+DEFAULT_SMTP_TIMEOUT_SECONDS = 10
 
 # --- Storage layout ---
 PROJECTS_DIR = "projects"
@@ -1426,6 +1431,86 @@ ERROR_TRANSCRIPT_SPEAKER_NAME_TAKEN = "Speaker {label} is already called {name!r
 AUDIT_DETAIL_SPEAKER_LABEL = "speaker_label"
 AUDIT_DETAIL_OLD_NAME = "old_name"
 AUDIT_DETAIL_NEW_NAME = "new_name"
+
+# --- Notifications (T4.39) ---
+TABLE_NOTIFICATIONS = "notifications"
+# A user's notifications are always read newest first.
+NOTIFICATIONS_USER_CREATED_INDEX = "ix_notifications_user_id_created_at"
+NOTIFICATION_EMAIL_NO_ATTEMPTS = 0
+# Only these endings notify; a job the user cancelled notifies nobody.
+NOTIFIED_JOB_STATUSES = (JobStatusEnum.COMPLETED, JobStatusEnum.FAILED)
+NOTIFICATIONS_ROUTE_PREFIX = "/notifications"
+NOTIFICATIONS_ROUTE_TAG = "notifications"
+NOTIFICATION_ROUTE = "/{notification_id}"
+NOTIFICATION_READ_ROUTE = "/{notification_id}/read"
+NOTIFICATIONS_READ_ALL_ROUTE = "/read-all"
+# The read notifications, as a collection to delete.
+NOTIFICATIONS_READ_ROUTE = "/read"
+NOTIFICATION_SETTINGS_ROUTE = "/settings"
+NOTIFICATION_LIST_MIN_LIMIT = 1
+NOTIFICATION_LIST_DEFAULT_LIMIT = 20
+NOTIFICATION_LIST_MAX_LIMIT = 100
+NOTIFICATION_LIST_MIN_OFFSET = 0
+ERROR_INVALID_NOTIFICATION_ID = "Invalid notification ID: {notification_id!r}"
+ERROR_NOTIFICATION_NOT_FOUND = "Notification not found: {notification_id}"
+NOTIFICATIONS_WS_ROUTE = "/ws"
+# Messages a socket may still owe its client; one that falls this far behind reads the list again when it reconnects.
+NOTIFICATION_QUEUE_SIZE = 100
+
+
+class NotificationEmailStatus(str, Enum):
+    """Where the optional email of a notification stands; a notification without an email has none."""
+    PENDING = "pending"  # waiting in the queue of the email sender
+    SENT = "sent"
+    FAILED = "failed"  # every attempt failed; the job is never changed
+
+
+class NotificationEventType(str, Enum):
+    """Messages of the notifications socket."""
+    READY = "ready"  # the server is watching: the client reads the list now, so nothing created meanwhile is missed
+    CREATED = "created"
+
+
+# The endings whose notification may also go by email: the transcript is ready, the clip proposals are generated.
+EMAILED_NOTIFICATIONS = (
+    (JobTypeEnum.TRANSCRIPTION, JobStatusEnum.COMPLETED),
+    (JobTypeEnum.CLIP_PROPOSAL, JobStatusEnum.COMPLETED),
+)
+# The project's page in the frontend, after APP_PUBLIC_URL.
+PROJECT_PAGE_PATH = "/app/projects/{project_id}"
+EMAIL_SUBJECTS = {
+    JobTypeEnum.TRANSCRIPTION: 'The transcript of "{title}" is ready',
+    JobTypeEnum.CLIP_PROPOSAL: 'Clip proposals for "{title}" are ready',
+}
+EMAIL_EVENTS = {
+    JobTypeEnum.TRANSCRIPTION: "The transcript is ready",
+    JobTypeEnum.CLIP_PROPOSAL: "The clip proposals are ready",
+}
+# Only the project's title and link: never transcript text or media links (T4.39).
+EMAIL_BODY = (
+    "Hello {name},\n\n"
+    '{event} for your project "{title}".\n\n'
+    "Open the project: {link}\n\n"
+    "You get this email because email notifications are on in Settings > Notifications. "
+    "You can turn them off there at any time.\n\n"
+    "SynopStudio\n"
+)
+ERROR_EMAIL_NOT_SENT = "The SMTP server did not accept the notification email."
+# Backend to its email sender; durable, so an email waits while the sender or the SMTP server is down.
+NOTIFICATIONS_EXCHANGE = "notifications"
+NOTIFICATION_EMAILS_QUEUE = "notification.emails"
+NOTIFICATION_EMAIL_ROUTING_KEY = "notification.email"
+# A send that fails is tried again after a pause; after this many attempts the email is given up (FAILED).
+EMAIL_MAX_ATTEMPTS = 5
+EMAIL_RETRY_SECONDS = 30.0
+LOG_EMAIL_SENDER_UNAVAILABLE = "Email sender cannot reach the broker or the database, retrying: %s"
+LOG_EMAIL_REQUEST_INVALID = "Invalid email request discarded: %s"
+LOG_EMAIL_SENDER_FAILED = "Email of notification %s could not be handled"
+LOG_EMAIL_SENT = "Email of notification %s sent"
+LOG_EMAIL_RETRY = "Email of notification %s not sent (attempt %d), trying again"
+LOG_EMAIL_GIVEN_UP = "Email of notification %s not sent after %d attempts; given up"
+
+
 # --- Evaluation dataset (T4.26, docs/evaluation-dataset.md) ---
 class RecordingKindEnum(str, Enum):
     """Kind of recording in the evaluation dataset; the dataset holds one of each."""
@@ -1540,6 +1625,17 @@ class Settings:
     llm_model: Optional[str]
     llm_timeout_seconds: Optional[float]
     hf_token: Optional[str] = field(default=None, repr=False)
+    smtp_host: Optional[str] = None  # None: no email is sent; the dashboard notifications still work
+    smtp_port: int = DEFAULT_SMTP_PORT
+    smtp_username: Optional[str] = None
+    smtp_password: Optional[str] = field(default=None, repr=False)
+    smtp_starttls: bool = True
+    smtp_from: str = DEFAULT_SMTP_FROM
+    smtp_timeout_seconds: int = DEFAULT_SMTP_TIMEOUT_SECONDS
+
+    @property
+    def email_enabled(self) -> bool:
+        return self.smtp_host is not None
 
 
 @lru_cache
@@ -1612,4 +1708,11 @@ def get_settings() -> Settings:
         llm_model=_optional_env("LLM_MODEL"),
         llm_timeout_seconds=float(llm_timeout_seconds) if llm_timeout_seconds else None,
         hf_token=_optional_env("HF_TOKEN"),
+        smtp_host=_optional_env("SMTP_HOST"),
+        smtp_port=int(os.environ.get("SMTP_PORT", DEFAULT_SMTP_PORT)),
+        smtp_username=_optional_env("SMTP_USERNAME"),
+        smtp_password=_optional_env("SMTP_PASSWORD"),
+        smtp_starttls=os.environ.get("SMTP_STARTTLS", DEFAULT_SMTP_STARTTLS).lower() == ENV_TRUE_VALUE,
+        smtp_from=os.environ.get("SMTP_FROM", DEFAULT_SMTP_FROM),
+        smtp_timeout_seconds=int(os.environ.get("SMTP_TIMEOUT_SECONDS", DEFAULT_SMTP_TIMEOUT_SECONDS)),
     )

@@ -13,6 +13,7 @@ from app.core.exceptions import JobDispatchError, JobNotFoundError, ConflictErro
 from app.services.auth.identity_provider import IdentityProviderError
 from app.services.clips.clips import ClipNotFoundError, ClipsTranscriptNotReadyError
 from app.services.clips.renders import ClipNotApprovedError
+from app.services.notifications.notifications import NotificationNotFoundError
 from app.services.projects.documents import DocumentNotFoundError
 from app.services.projects.projects import LicenceNotConfirmedError, ProjectBusyError, ProjectNotFoundError
 from app.services.storage.object_storage import ObjectStorageError
@@ -59,6 +60,7 @@ SERVICE_ERRORS = (
     TranscriptAlreadyExistsError,
     TranscriptWordNotFoundError,
     TranscriptSpeakerNotFoundError,
+    NotificationNotFoundError,
 )
 
 
@@ -76,6 +78,7 @@ def http_error(exc: Exception) -> HTTPException:
             TranscriptNotFoundError,
             TranscriptWordNotFoundError,
             TranscriptSpeakerNotFoundError,
+            NotificationNotFoundError,
         ),
     ):
         code = status.HTTP_404_NOT_FOUND

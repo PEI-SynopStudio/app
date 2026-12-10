@@ -71,6 +71,13 @@ services:
       UVICORN_ROOT_PATH: ${API_PUBLIC_PATH:-/api}
       # uvicorn reads X-Forwarded-For/-Proto only from Traefik, so sessions store the real client IP.
       FORWARDED_ALLOW_IPS: ${TRAEFIK_IP:-172.30.0.10}
+      # Notification emails (T4.39). Empty SMTP_HOST: no email is sent; the dashboard notifications still work.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      SMTP_FROM: ${SMTP_FROM:-SynopStudio <no-reply@localhost>}
     labels:
       - traefik.enable=true
       # /api and /api/... only: a bare prefix would also match /apiary.

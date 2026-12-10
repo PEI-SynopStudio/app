@@ -105,7 +105,7 @@ export function cancelErrorMessage(error: unknown): string {
 }
 
 /** Why a job failed, in plain language; the backend's own message stays in job.error_message for support. */
-export function jobErrorMessage(job: Job): string {
+export function jobErrorMessage(job: Pick<Job, "error_code" | "error_message">): string {
   // The worker reports a rule the API also checks (a range past the end of a linked video, say) as
   // invalid_source, with the API's own message.
   const known = job.error_code === "invalid_source" && job.error_message ? detailMessage(job.error_message) : null;

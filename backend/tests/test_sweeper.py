@@ -14,6 +14,7 @@ from app.core.config import (
     JobStepProcessingEnum,
     LicenseType,
     MediaAssetStatus,
+    NotificationEventType,
     ProjectStatus,
     SourceType,
     get_settings,
@@ -23,6 +24,7 @@ from app.database.models import AuditLog, AuthSession, Job, MediaAsset, Project,
 from app.schemas.job import IngestionParams, JobUpdateEventSchema
 from app.schemas.project import ProjectCreate
 from app.services.auth.auth import create_session
+from app.services.notifications.hub import NotificationHub
 from app.services.projects.projects import create_project
 from app.services.video.uploads import purge_expired_uploads, start_upload
 from app.services.workflow import sweeper
@@ -218,6 +220,34 @@ def test_clients_watching_are_told_when_a_job_is_swept(session_factory, db, obje
         get_settings.cache_clear()
 
     assert (update.job_id, update.status, update.error_code) == (job.id, JobStatusEnum.FAILED, JobErrorCodeEnum.TIMEOUT)
+
+
+def test_the_owner_is_notified_when_a_job_is_swept(session_factory, db, object_storage, user, monkeypatch):
+    monkeypatch.setenv("SWEEP_INTERVAL_SECONDS", "0")
+    get_settings.cache_clear()
+    job = running_job(db, silent_for=TWO_HOURS)
+    db.get(Project, job.project_id).owner_id = user.id
+    db.commit()
+    notification_hub = NotificationHub()
+
+    async def run():
+        with notification_hub.watch(user.id) as events:
+            task = asyncio.create_task(
+                run_periodic_sweep(session_factory, lambda: object_storage, JobProgressHub(), notification_hub)
+            )
+            event = await asyncio.wait_for(events.get(), 20)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            return event
+
+    try:
+        event = asyncio.run(run())
+    finally:
+        get_settings.cache_clear()
+
+    assert (event.type, event.notification.outcome, event.notification.error_code) == (
+        NotificationEventType.CREATED, JobStatusEnum.FAILED, JobErrorCodeEnum.TIMEOUT
+    )
 
 
 def test_periodic_sweep_survives_a_failed_round(monkeypatch, caplog):

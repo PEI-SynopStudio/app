@@ -17,14 +17,24 @@ import {
   signOut,
   signOutEverywhere,
 } from "../../lib/auth";
-import { confirmDeletePath, isConfirmDeleteReturn, projectPath, QUERY } from "../../lib/paths";
+import { fetchNotificationSettings, updateNotificationSettings } from "../../lib/notifications";
+import { confirmDeletePath, isConfirmDeleteReturn, PATHS, projectPath, QUERY } from "../../lib/paths";
 import { fetchProjects, type ProjectSummary } from "../../lib/projects";
 import { formatDate } from "../../lib/utils";
 
-interface Prefs {
-  clipsReady: boolean;
-  weeklyDigest: boolean;
-}
+const EMAIL = {
+  label: "Email me when a job finishes",
+  hint: "One email when a video's transcript is ready and one when its clip proposals are generated, with a link to the project.",
+  loading: "Loading your email setting…",
+  loadFailed: "Your email setting couldn't be loaded. Check your connection and try again.",
+  saveFailed: "Your email setting couldn't be saved. Try again.",
+  viewAll: "View your notifications",
+} as const;
+
+type EmailSetting =
+  | { status: "loading" }
+  | { status: "failed" }
+  | { status: "ready"; enabled: boolean; saving: boolean };
 
 const SIGN_OUT_FAILED = "We couldn't log you out. Check your connection and try again.";
 const DELETE_BUSY = "A video is still being processed. Try again when it finishes.";
@@ -46,7 +56,6 @@ export function Settings() {
   const user = useCurrentUser();
   const pageRef = useRef<HTMLDivElement>(null);
   const [params, setParams] = useSearchParams();
-  const [prefs, setPrefs] = useState<Prefs>({ clipsReady: true, weeklyDigest: false });
   // Back from the fresh sign-in that deleting asks for: the dialog opens again and the user confirms again.
   const [deleteOpen, setDeleteOpen] = useState(() => isConfirmDeleteReturn(params));
   const [busy, setBusy] = useState(false);
@@ -66,10 +75,6 @@ export function Settings() {
       { replace: true },
     );
   }, [params, setParams]);
-
-  function toggle(key: keyof Prefs) {
-    setPrefs((current) => ({ ...current, [key]: !current[key] }));
-  }
 
   // On success the browser leaves the page, so busy stays set.
   async function handleSignOut(everywhere: boolean) {
@@ -134,28 +139,7 @@ export function Settings() {
         </div>
       </section>
 
-      <section className="settings-section" aria-labelledby="notifications-title" data-enter>
-        <div>
-          <h2 className="settings-section__title" id="notifications-title">
-            Notifications
-          </h2>
-          <p className="settings-section__desc">Choose what you receive by email.</p>
-        </div>
-        <div className="settings-section__body">
-          <Switch
-            checked={prefs.clipsReady}
-            onChange={() => toggle("clipsReady")}
-            label="Clips ready"
-            hint="Get notified when a video has finished processing."
-          />
-          <Switch
-            checked={prefs.weeklyDigest}
-            onChange={() => toggle("weeklyDigest")}
-            label="Weekly digest"
-            hint="A weekly email with the activity of your projects."
-          />
-        </div>
-      </section>
+      <NotificationsSection />
 
       <section className="settings-section" aria-labelledby="session-title" data-enter>
         <div>
@@ -229,6 +213,94 @@ export function Settings() {
         confirmPhrase="DELETE"
       />
     </div>
+  );
+}
+
+// The one notification setting: whether the finished transcription and clip generation also go by email.
+// Source: T4.39 (optional email, off by default, one switch in Settings > Notifications);
+// backend GET and PATCH /notifications/settings.
+function NotificationsSection() {
+  const [setting, setSetting] = useState<EmailSetting>({ status: "loading" });
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    fetchNotificationSettings().then(
+      (settings) => {
+        if (active) setSetting({ status: "ready", enabled: settings.email_enabled, saving: false });
+      },
+      () => {
+        if (active) setSetting({ status: "failed" });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [version]);
+
+  function retry() {
+    setSetting({ status: "loading" });
+    setVersion((current) => current + 1);
+  }
+
+  // The switch moves at once; a save that fails puts it back.
+  async function toggleEmail() {
+    if (setting.status !== "ready" || setting.saving) return;
+    const enabled = !setting.enabled;
+    setSaveFailed(false);
+    setSetting({ status: "ready", enabled, saving: true });
+    try {
+      const saved = await updateNotificationSettings({ email_enabled: enabled });
+      setSetting({ status: "ready", enabled: saved.email_enabled, saving: false });
+    } catch {
+      setSetting({ status: "ready", enabled: !enabled, saving: false });
+      setSaveFailed(true);
+    }
+  }
+
+  return (
+    <section className="settings-section" aria-labelledby="notifications-title" data-enter>
+      <div>
+        <h2 className="settings-section__title" id="notifications-title">
+          Notifications
+        </h2>
+        <p className="settings-section__desc">
+          Notifications always appear under the bell. Choose whether some also go to your email.
+        </p>
+      </div>
+      <div className="settings-section__body">
+        {setting.status === "loading" && <p className="field__hint">{EMAIL.loading}</p>}
+        {setting.status === "failed" && (
+          <>
+            <p className="form-error" role="alert">
+              {EMAIL.loadFailed}
+            </p>
+            <div className="settings-actions">
+              <button type="button" className="btn btn--ghost btn--sm" onClick={retry}>
+                Try again
+              </button>
+            </div>
+          </>
+        )}
+        {setting.status === "ready" && (
+          <Switch
+            checked={setting.enabled}
+            onChange={() => void toggleEmail()}
+            label={EMAIL.label}
+            hint={EMAIL.hint}
+          />
+        )}
+        {saveFailed && (
+          <p className="form-error" role="alert">
+            {EMAIL.saveFailed}
+          </p>
+        )}
+        <Link to={PATHS.notifications} className="back-link">
+          {EMAIL.viewAll}
+        </Link>
+      </div>
+    </section>
   );
 }
 

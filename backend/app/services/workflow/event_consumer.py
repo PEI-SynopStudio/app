@@ -2,7 +2,7 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Callable, Optional, Tuple, Union
+from typing import Callable, List, Optional, Tuple, Union
 
 import aio_pika
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage
@@ -21,6 +21,8 @@ from app.core.config import (
     LOG_EVENT_NOT_APPLIED,
     LOG_EVENT_UNKNOWN_JOB,
     MEDIA_INGESTED_EVENT,
+    NOTIFICATION_EMAIL_ROUTING_KEY,
+    NOTIFIED_JOB_STATUSES,
     TRANSCRIPT_READY_EVENT,
     ApplyOutcome,
     JobStatusEnum,
@@ -29,11 +31,18 @@ from app.core.config import (
 from app.core.exceptions import JobNotFoundError
 from app.database.models import Job, Transcript
 from app.schemas.job import JobStatusResponseSchema, JobUpdateEventSchema
+from app.schemas.notification import NotificationEmailMessage
+from app.services.notifications.hub import NotificationHub, notify_watchers
+from app.services.notifications.notifications import pending_emails
 from app.services.storage.object_storage import ObjectStorage, ObjectStorageError
 from app.services.video.metadata import IngestionOutput
 from app.services.workflow.jobs import apply_job_event
 from app.services.workflow.progress_hub import JobProgressHub
-from app.services.workflow.rabbitmq import declare_event_queue, declare_media_events_exchange
+from app.services.workflow.rabbitmq import (
+    declare_event_queue,
+    declare_media_events_exchange,
+    declare_notification_emails_queue,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -72,11 +81,16 @@ class JobEventConsumer:
         session_factory: sessionmaker[Session],
         hub: JobProgressHub,
         open_object_storage: Optional[Callable[[], ObjectStorage]] = None,
+        notification_hub: Optional[NotificationHub] = None,
+        send_emails: bool = False,
     ) -> None:
         self._url = url
         self._session_factory = session_factory
         self._hub = hub
         self._open_object_storage = open_object_storage
+        self._notification_hub = notification_hub
+        # Only with SMTP configured; otherwise no email is ever pending.
+        self._send_emails = send_emails
 
     async def run(self) -> None:
         """Runs until cancelled, connecting again whenever the connection is lost.
@@ -98,6 +112,8 @@ class JobEventConsumer:
     async def open(self, channel: AbstractChannel) -> None:
         await channel.set_qos(prefetch_count=EVENT_CONSUMER_PREFETCH)
         self._media_events = await declare_media_events_exchange(channel)
+        if self._send_emails:
+            self._notification_emails, _ = await declare_notification_emails_queue(channel)
         _, queue = await declare_event_queue(channel)
         await queue.consume(self.handle)
 
@@ -116,6 +132,12 @@ class JobEventConsumer:
                 self._hub.publish(update)
             if announcement is not None:
                 await self._announce(announcement)
+            # Last, so a failure here cannot hold back the announcement that starts the next job.
+            if self._notification_hub is not None and update is not None and update.status in NOTIFIED_JOB_STATUSES:
+                await notify_watchers(self._notification_hub, self._session_factory, [update.job_id])
+            # The event's status, not the update: a final event delivered again also queues what its first delivery could not.
+            if self._send_emails and event.status in NOTIFIED_JOB_STATUSES:
+                await self._queue_emails(event.job_id)
         except JobNotFoundError:
             # The project was deleted while its job was running.
             logger.warning(LOG_EVENT_UNKNOWN_JOB, event.job_id)
@@ -169,6 +191,21 @@ class JobEventConsumer:
             transcript_id=transcript.id,
             occurred_at=datetime.now(timezone.utc),
         )
+
+    async def _queue_emails(self, job_id: uuid.UUID) -> None:
+        """Hand the job's pending emails to the email sender; a repeated request is harmless, it sends only pending ones."""
+        for notification_id in await asyncio.to_thread(self._pending_emails, job_id):
+            message = aio_pika.Message(
+                body=NotificationEmailMessage(notification_id=notification_id).model_dump_json().encode(),
+                content_type=BROKER_CONTENT_TYPE,
+                message_id=str(notification_id),
+                delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+            )
+            await self._notification_emails.publish(message, NOTIFICATION_EMAIL_ROUTING_KEY)
+
+    def _pending_emails(self, job_id: uuid.UUID) -> List[uuid.UUID]:
+        with self._session_factory() as db:
+            return pending_emails(db, job_id)
 
     async def _announce(self, event: Announcement) -> None:
         message = aio_pika.Message(

@@ -50,7 +50,7 @@ async def watch_progress(
             current = await asyncio.to_thread(_latest_state, session_factory, token, project_id)
             if current is not None:
                 await websocket.send_text(current.model_dump_json())
-            await _stream(websocket, updates)
+            await stream_updates(websocket, updates)
     except NotAuthenticatedError:
         await websocket.close(code=WS_CLOSE_NOT_AUTHENTICATED)
     except SERVICE_ERRORS:
@@ -77,7 +77,7 @@ def _latest_state(
         return JobStatusResponseSchema.model_validate(job) if job is not None else None
 
 
-async def _stream(websocket: WebSocket, updates: asyncio.Queue) -> None:
+async def stream_updates(websocket: WebSocket, updates: asyncio.Queue) -> None:
     """Send each update until the client disconnects; anything the client sends is ignored."""
 
     async def send_updates() -> None:

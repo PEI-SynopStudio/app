@@ -40,6 +40,8 @@ class User(Base):
     age_group: Mapped[AgeGroup] = mapped_column(enum_type(AgeGroup))
     # Copied from the Keycloak realm role "admin" at each sign-in.
     is_admin: Mapped[bool] = mapped_column(default=False)
+    # An email when the transcript is ready and when the clips are generated (T4.39); off until the user turns it on.
+    email_notifications: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
 
