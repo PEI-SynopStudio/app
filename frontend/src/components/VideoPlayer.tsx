@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type Ref } from "react";
 import { readMediaLinks, readWaveform, type MediaLinks, type Waveform as WaveformData } from "../lib/ingestion";
 import { Waveform } from "./Waveform";
 
@@ -19,8 +19,16 @@ const PLAYED_RANGE_ID = "played";
 type LinksState = { status: "loading" } | { status: "failed" } | { status: "ready"; links: MediaLinks };
 type WaveState = { status: "loading" } | { status: "failed" } | { status: "ready"; levels: number[] };
 
+/** What the page can ask of the player: jump to a moment, e.g. a word picked in the transcript (T4.10). */
+export interface VideoPlayerHandle {
+  seek: (seconds: number) => void;
+}
+
 interface VideoPlayerProps {
   projectId: string;
+  ref?: Ref<VideoPlayerHandle>;
+  /** The playback position, in seconds: every frame while playing, and after each jump. */
+  onTimeChange?: (seconds: number) => void;
 }
 
 /**
@@ -28,8 +36,12 @@ interface VideoPlayerProps {
  * A click on the waveform jumps there. When the link expires mid-playback the video stops with an error;
  * new links are asked for once and the video goes on from where it was.
  */
-export function VideoPlayer({ projectId }: VideoPlayerProps) {
+export function VideoPlayer({ projectId, ref, onTimeChange }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  // The latest callback, read by the frame loop so a new one doesn't restart it.
+  const onTimeChangeRef = useRef(onTimeChange);
+  // The pending animation frame while the video plays; null when paused.
+  const frame = useRef<number | null>(null);
   // Where to go on once the video loads again from new links; null when it is not reloading.
   const resumeAt = useRef<number | null>(null);
   const [links, setLinks] = useState<LinksState>({ status: "loading" });
@@ -37,6 +49,29 @@ export function VideoPlayer({ projectId }: VideoPlayerProps) {
   const [version, setVersion] = useState(0);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
+
+  useEffect(() => {
+    onTimeChangeRef.current = onTimeChange;
+  }, [onTimeChange]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      seek(seconds) {
+        const video = videoRef.current;
+        if (video) video.currentTime = Math.max(0, seconds);
+      },
+    }),
+    [],
+  );
+
+  // No frame keeps running once the player is gone.
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -91,6 +126,32 @@ export function VideoPlayer({ projectId }: VideoPlayerProps) {
     }
   }
 
+  function reportTime() {
+    const video = videoRef.current;
+    if (video) onTimeChangeRef.current?.(video.currentTime);
+  }
+
+  // While playing, the position goes out every frame: timeupdate comes only about every 250 ms, too seldom to follow
+  // the words being said.
+  function startFrames() {
+    stopFrames();
+    const tick = () => {
+      reportTime();
+      frame.current = requestAnimationFrame(tick);
+    };
+    frame.current = requestAnimationFrame(tick);
+  }
+
+  function stopFrames() {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+  }
+
+  function handlePause() {
+    stopFrames();
+    reportTime();
+  }
+
   function seekTo(event: MouseEvent<HTMLDivElement>) {
     const video = videoRef.current;
     if (!video || duration <= 0) return;
@@ -131,9 +192,16 @@ export function VideoPlayer({ projectId }: VideoPlayerProps) {
         controls
         playsInline
         preload="metadata"
-        onError={() => handleError(links.links.proxy_url)}
+        onError={() => {
+          stopFrames();
+          handleError(links.links.proxy_url);
+        }}
         onLoadedMetadata={handleLoadedMetadata}
         onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
+        onPlay={startFrames}
+        onPause={handlePause}
+        onEnded={handlePause}
+        onSeeked={reportTime}
       />
       {wave.status === "ready" && (
         // The video's own controls seek by keyboard; this is a shortcut for the mouse.
