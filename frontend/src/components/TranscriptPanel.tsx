@@ -1,20 +1,36 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { prefersReducedMotion } from "../lib/gsap";
+import { correctWordErrorMessage, renameSpeakerErrorMessage } from "../lib/transcriptErrors";
 import {
+  correctWord,
   isLowConfidence,
+  renameSpeaker,
+  SPEAKER_NAME_MAX_LENGTH,
   speakerName,
+  speakerNameProblem,
   speakerTurns,
+  TRANSCRIPT_WORD_MAX_LENGTH,
   transcriptWords,
+  withCorrectedWord,
+  withRenamedSpeaker,
   wordIndexAt,
+  wordProblem,
   type Transcript,
+  type TranscriptSpeaker,
   type TranscriptWord,
 } from "../lib/transcripts";
 import { formatClock } from "../lib/utils";
+import { InlineEditor } from "./InlineEditor";
 import "../styles/transcriptPanel.css";
 
 const MESSAGES = {
   title: "Transcript",
-  listLabel: "Transcript. Arrow keys move between words, Enter plays the video from the word.",
+  listLabel: "Transcript. Arrow keys move between words, Enter plays the video from the word, F2 corrects it.",
+  speakersTitle: "Speakers",
+  renameButton: "Rename",
+  rename: (name: string) => `Rename ${name}`,
+  renameLabel: (name: string) => `Name ${name}`,
+  correctLabel: (word: string) => `Correct the word "${word}"`,
   unsureLegend: "Underlined words: the AI was less sure of them. Check them against the video.",
   unsure: "(the AI was less sure)",
   noSpeakers: "The speakers couldn't be told apart in this video.",
@@ -37,10 +53,13 @@ interface Turn {
 }
 
 interface TranscriptPanelProps {
+  projectId: string;
   transcript: Transcript;
   /** Playback position, in seconds from the start of the video. */
   time: number;
   onSeek: (seconds: number) => void;
+  /** Applies a saved correction to the page's copy of the transcript. */
+  onChange: (update: (current: Transcript) => Transcript) => void;
 }
 
 /**
@@ -48,7 +67,7 @@ interface TranscriptPanelProps {
  * words the AI was less sure of underlined. A click or Enter on a word plays the video from it.
  * One Tab stop: the arrow keys move between words (roving tabindex), since a long video has tens of thousands.
  */
-export function TranscriptPanel({ transcript, time, onSeek }: TranscriptPanelProps) {
+export function TranscriptPanel({ projectId, transcript, time, onSeek, onChange }: TranscriptPanelProps) {
   const id = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const onSeekRef = useRef(onSeek);
@@ -69,16 +88,18 @@ export function TranscriptPanel({ transcript, time, onSeek }: TranscriptPanelPro
   const [focusIndex, setFocusIndex] = useState(0);
   // Set when the arrow keys moved focusIndex, so the browser's focus follows.
   const movedByKey = useRef(false);
+  // The word being corrected, or null.
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
 
   useEffect(() => {
     onSeekRef.current = onSeek;
   }, [onSeek]);
 
   useEffect(() => {
-    if (!movedByKey.current) return;
+    if (!movedByKey.current || editingIndex !== null) return;
     movedByKey.current = false;
     wordElement(listRef.current, focusIndex)?.focus();
-  }, [focusIndex]);
+  }, [focusIndex, editingIndex]);
 
   // Keeps the word being said in view inside the list, without scrolling the page; not while the user is in the list
   // with the keyboard, so the view doesn't jump away from them.
@@ -98,6 +119,25 @@ export function TranscriptPanel({ transcript, time, onSeek }: TranscriptPanelPro
       onSeekRef.current(words[index].start);
     },
     [words],
+  );
+
+  const startEditing = useCallback((index: number) => {
+    setFocusIndex(index);
+    setEditingIndex(index);
+  }, []);
+
+  // Focus goes back to the word, so the keyboard user carries on from where they were.
+  const stopEditing = useCallback(() => {
+    movedByKey.current = true;
+    setEditingIndex(null);
+  }, []);
+
+  const saveWord = useCallback(
+    async (word: TranscriptWord, text: string) => {
+      const saved = await correctWord(projectId, word.position, text);
+      onChange((current) => withCorrectedWord(current, saved));
+    },
+    [projectId, onChange],
   );
 
   function moveTo(index: number) {
@@ -128,6 +168,9 @@ export function TranscriptPanel({ transcript, time, onSeek }: TranscriptPanelPro
       case "End":
         moveTo(words.length - 1);
         break;
+      case "F2":
+        startEditing(focusIndex);
+        break;
       default:
         return;
     }
@@ -146,6 +189,9 @@ export function TranscriptPanel({ transcript, time, onSeek }: TranscriptPanelPro
         </h2>
         {transcript.diarization_status === "failed" && <p className="transcript-panel__hint">{MESSAGES.noSpeakers}</p>}
         {hasUnsure && <p className="transcript-panel__hint transcript-panel__legend">{MESSAGES.unsureLegend}</p>}
+        {transcript.speakers.length > 0 && (
+          <SpeakerList projectId={projectId} speakers={transcript.speakers} onChange={onChange} />
+        )}
       </header>
 
       <div
@@ -162,8 +208,12 @@ export function TranscriptPanel({ transcript, time, onSeek }: TranscriptPanelPro
             name={turn.speaker === null ? null : (names.get(turn.speaker) ?? turn.speaker)}
             activeIndex={within(turn, activeIndex)}
             focusIndex={within(turn, focusIndex)}
+            editingIndex={within(turn, editingIndex ?? -1)}
             threshold={threshold}
             onPick={pick}
+            onEdit={startEditing}
+            onSaveWord={saveWord}
+            onStopEditing={stopEditing}
           />
         ))}
       </div>
@@ -179,11 +229,27 @@ interface TurnViewProps {
   /** The word being said, when it is in this turn; -1 otherwise, so other turns don't render again. */
   activeIndex: number;
   focusIndex: number;
+  /** The word being corrected, when it is in this turn; -1 otherwise. */
+  editingIndex: number;
   threshold: number;
   onPick: (index: number) => void;
+  onEdit: (index: number) => void;
+  onSaveWord: (word: TranscriptWord, text: string) => Promise<void>;
+  onStopEditing: () => void;
 }
 
-const TurnView = memo(function TurnView({ turn, name, activeIndex, focusIndex, threshold, onPick }: TurnViewProps) {
+const TurnView = memo(function TurnView({
+  turn,
+  name,
+  activeIndex,
+  focusIndex,
+  editingIndex,
+  threshold,
+  onPick,
+  onEdit,
+  onSaveWord,
+  onStopEditing,
+}: TurnViewProps) {
   return (
     <div className="transcript-panel__turn">
       <p className="transcript-panel__stamp">
@@ -205,8 +271,12 @@ const TurnView = memo(function TurnView({ turn, name, activeIndex, focusIndex, t
           paragraph={paragraph}
           activeIndex={within(paragraph, activeIndex)}
           focusIndex={within(paragraph, focusIndex)}
+          editingIndex={within(paragraph, editingIndex)}
           threshold={threshold}
           onPick={onPick}
+          onEdit={onEdit}
+          onSaveWord={onSaveWord}
+          onStopEditing={onStopEditing}
         />
       ))}
     </div>
@@ -217,16 +287,24 @@ interface ParagraphViewProps {
   paragraph: Paragraph;
   activeIndex: number;
   focusIndex: number;
+  editingIndex: number;
   threshold: number;
   onPick: (index: number) => void;
+  onEdit: (index: number) => void;
+  onSaveWord: (word: TranscriptWord, text: string) => Promise<void>;
+  onStopEditing: () => void;
 }
 
 const ParagraphView = memo(function ParagraphView({
   paragraph,
   activeIndex,
   focusIndex,
+  editingIndex,
   threshold,
   onPick,
+  onEdit,
+  onSaveWord,
+  onStopEditing,
 }: ParagraphViewProps) {
   return (
     <p className="transcript-panel__text">
@@ -240,23 +318,109 @@ const ParagraphView = memo(function ParagraphView({
         return (
           <span key={word.position}>
             {offset > 0 && " "}
-            <button
-              type="button"
-              className={className}
-              data-index={index}
-              tabIndex={index === focusIndex ? 0 : -1}
-              aria-current={isActive || undefined}
-              onClick={() => onPick(index)}
-            >
-              {word.text}
-              {isUnsure && <span className="sr-only"> {MESSAGES.unsure}</span>}
-            </button>
+            {index === editingIndex ? (
+              <InlineEditor
+                className="transcript-panel__editor"
+                label={MESSAGES.correctLabel(word.text)}
+                initial={word.text}
+                maxLength={TRANSCRIPT_WORD_MAX_LENGTH}
+                problem={wordProblem}
+                save={(text) => onSaveWord(word, text)}
+                errorMessage={correctWordErrorMessage}
+                onClose={onStopEditing}
+              />
+            ) : (
+              <button
+                type="button"
+                className={className}
+                data-index={index}
+                tabIndex={index === focusIndex ? 0 : -1}
+                aria-current={isActive || undefined}
+                onClick={() => onPick(index)}
+                onDoubleClick={() => onEdit(index)}
+              >
+                {word.text}
+                {isUnsure && <span className="sr-only"> {MESSAGES.unsure}</span>}
+              </button>
+            )}
           </span>
         );
       })}
     </p>
   );
 });
+
+interface SpeakerListProps {
+  projectId: string;
+  speakers: TranscriptSpeaker[];
+  onChange: (update: (current: Transcript) => Transcript) => void;
+}
+
+/** The speakers found in the video; each can be given a name, shown on every one of their turns. */
+function SpeakerList({ projectId, speakers, onChange }: SpeakerListProps) {
+  const id = useId();
+  const [editing, setEditing] = useState<string | null>(null);
+  // Focus goes back to the Rename button of the speaker that was being named.
+  const returnTo = useRef<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  useEffect(() => {
+    if (editing !== null || returnTo.current === null) return;
+    listRef.current?.querySelector<HTMLElement>(`[data-label="${CSS.escape(returnTo.current)}"]`)?.focus();
+    returnTo.current = null;
+  }, [editing]);
+
+  async function save(label: string, name: string) {
+    const saved = await renameSpeaker(projectId, label, name);
+    onChange((current) => withRenamedSpeaker(current, saved));
+  }
+
+  function close(label: string) {
+    returnTo.current = label;
+    setEditing(null);
+  }
+
+  return (
+    <div className="transcript-panel__speakers">
+      <h3 className="transcript-panel__speakers-title" id={`${id}-speakers`}>
+        {MESSAGES.speakersTitle}
+      </h3>
+      <ul ref={listRef} aria-labelledby={`${id}-speakers`}>
+        {speakers.map((speaker) => {
+          const name = speakerName(speaker);
+          return (
+            <li key={speaker.label} className="transcript-panel__speaker-item">
+              {editing === speaker.label ? (
+                <InlineEditor
+                  label={MESSAGES.renameLabel(name)}
+                  initial={speaker.name ?? ""}
+                  maxLength={SPEAKER_NAME_MAX_LENGTH}
+                  problem={speakerNameProblem}
+                  save={(text) => save(speaker.label, text)}
+                  errorMessage={renameSpeakerErrorMessage}
+                  onClose={() => close(speaker.label)}
+                />
+              ) : (
+                <>
+                  <span className="transcript-panel__speaker">{name}</span>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    data-label={speaker.label}
+                    aria-label={MESSAGES.rename(name)}
+                    onClick={() => setEditing(speaker.label)}
+                  >
+                    {MESSAGES.renameButton}
+                  </button>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
 
 // Turns split into paragraphs at the transcript's segments, so even a transcript without speakers isn't one block.
 function buildTurns(transcript: Transcript, words: TranscriptWord[]): Turn[] {

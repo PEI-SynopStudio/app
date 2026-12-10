@@ -135,3 +135,26 @@ export function speakerNameProblem(name: string): string | null {
   if (trimmed.length > SPEAKER_NAME_MAX_LENGTH) return `A name can have at most ${SPEAKER_NAME_MAX_LENGTH} characters.`;
   return null;
 }
+
+/** The transcript with one word's text replaced by the saved one; every other word stays the same object. */
+export function withCorrectedWord(transcript: Transcript, saved: TranscriptWord): Transcript {
+  return {
+    ...transcript,
+    segments: transcript.segments.map((segment) =>
+      segment.words.some((word) => word.position === saved.position)
+        ? {
+            ...segment,
+            words: segment.words.map((word) => (word.position === saved.position ? { ...word, text: saved.text } : word)),
+          }
+        : segment,
+    ),
+  };
+}
+
+/** The transcript with one speaker's saved name. */
+export function withRenamedSpeaker(transcript: Transcript, saved: TranscriptSpeaker): Transcript {
+  return {
+    ...transcript,
+    speakers: transcript.speakers.map((speaker) => (speaker.label === saved.label ? { ...speaker, name: saved.name } : speaker)),
+  };
+}

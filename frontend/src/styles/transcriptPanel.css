@@ -109,6 +109,49 @@
   color: var(--subtle);
 }
 
+.transcript-panel__speakers {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.transcript-panel__speakers-title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.transcript-panel__speakers ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.transcript-panel__speaker-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The word editor sits in the line of text, as wide as the word */
+.inline-editor {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+.inline-editor__input {
+  width: auto;
+  height: 32px;
+  padding: 0 8px;
+}
+
+.inline-editor__error {
+  flex-basis: 100%;
+}
+
 @media (max-width: 520px) {
   .transcript-panel {
     padding: 16px;
