@@ -63,6 +63,11 @@ DEFAULT_API_PUBLIC_PATH = "/api"
 DEFAULT_IDP_TIMEOUT_SECONDS = 10
 DEFAULT_LOGIN_REQUEST_TTL_SECONDS = 10 * 60
 DEFAULT_REAUTH_MAX_AGE_SECONDS = 5 * 60
+# SMTP of the notification emails (T4.39); without SMTP_HOST no email is sent.
+DEFAULT_SMTP_PORT = 587
+DEFAULT_SMTP_STARTTLS = "true"
+DEFAULT_SMTP_FROM = "SynopStudio <no-reply@localhost>"
+DEFAULT_SMTP_TIMEOUT_SECONDS = 10
 
 # --- Storage layout ---
 PROJECTS_DIR = "projects"
@@ -1466,6 +1471,33 @@ class NotificationEventType(str, Enum):
     CREATED = "created"
 
 
+# The endings whose notification may also go by email: the transcript is ready, the clip proposals are generated.
+EMAILED_NOTIFICATIONS = (
+    (JobTypeEnum.TRANSCRIPTION, JobStatusEnum.COMPLETED),
+    (JobTypeEnum.CLIP_PROPOSAL, JobStatusEnum.COMPLETED),
+)
+# The project's page in the frontend, after APP_PUBLIC_URL.
+PROJECT_PAGE_PATH = "/app/projects/{project_id}"
+EMAIL_SUBJECTS = {
+    JobTypeEnum.TRANSCRIPTION: 'The transcript of "{title}" is ready',
+    JobTypeEnum.CLIP_PROPOSAL: 'Clip proposals for "{title}" are ready',
+}
+EMAIL_EVENTS = {
+    JobTypeEnum.TRANSCRIPTION: "The transcript is ready",
+    JobTypeEnum.CLIP_PROPOSAL: "The clip proposals are ready",
+}
+# Only the project's title and link: never transcript text or media links (T4.39).
+EMAIL_BODY = (
+    "Hello {name},\n\n"
+    '{event} for your project "{title}".\n\n'
+    "Open the project: {link}\n\n"
+    "You get this email because email notifications are on in Settings > Notifications. "
+    "You can turn them off there at any time.\n\n"
+    "SynopStudio\n"
+)
+ERROR_EMAIL_NOT_SENT = "The SMTP server did not accept the notification email."
+
+
 # --- Evaluation dataset (T4.26, docs/evaluation-dataset.md) ---
 class RecordingKindEnum(str, Enum):
     """Kind of recording in the evaluation dataset; the dataset holds one of each."""
@@ -1580,6 +1612,17 @@ class Settings:
     llm_model: Optional[str]
     llm_timeout_seconds: Optional[float]
     hf_token: Optional[str] = field(default=None, repr=False)
+    smtp_host: Optional[str] = None  # None: no email is sent; the dashboard notifications still work
+    smtp_port: int = DEFAULT_SMTP_PORT
+    smtp_username: Optional[str] = None
+    smtp_password: Optional[str] = field(default=None, repr=False)
+    smtp_starttls: bool = True
+    smtp_from: str = DEFAULT_SMTP_FROM
+    smtp_timeout_seconds: int = DEFAULT_SMTP_TIMEOUT_SECONDS
+
+    @property
+    def email_enabled(self) -> bool:
+        return self.smtp_host is not None
 
 
 @lru_cache
@@ -1652,4 +1695,11 @@ def get_settings() -> Settings:
         llm_model=_optional_env("LLM_MODEL"),
         llm_timeout_seconds=float(llm_timeout_seconds) if llm_timeout_seconds else None,
         hf_token=_optional_env("HF_TOKEN"),
+        smtp_host=_optional_env("SMTP_HOST"),
+        smtp_port=int(os.environ.get("SMTP_PORT", DEFAULT_SMTP_PORT)),
+        smtp_username=_optional_env("SMTP_USERNAME"),
+        smtp_password=_optional_env("SMTP_PASSWORD"),
+        smtp_starttls=os.environ.get("SMTP_STARTTLS", DEFAULT_SMTP_STARTTLS).lower() == ENV_TRUE_VALUE,
+        smtp_from=os.environ.get("SMTP_FROM", DEFAULT_SMTP_FROM),
+        smtp_timeout_seconds=int(os.environ.get("SMTP_TIMEOUT_SECONDS", DEFAULT_SMTP_TIMEOUT_SECONDS)),
     )

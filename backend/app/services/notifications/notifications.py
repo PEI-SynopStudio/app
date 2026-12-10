@@ -5,12 +5,15 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import (
+    EMAILED_NOTIFICATIONS,
     ERROR_INVALID_NOTIFICATION_ID,
     ERROR_NOTIFICATION_NOT_FOUND,
     NOTIFICATION_LIST_DEFAULT_LIMIT,
     NOTIFICATION_LIST_MIN_OFFSET,
     NOTIFIED_JOB_STATUSES,
     JobTypeEnum,
+    NotificationEmailStatus,
+    get_settings,
 )
 from app.database.base import utc_now
 from app.database.models import Clip, Job, Notification, Project, User
@@ -44,9 +47,16 @@ def record_job_notification(db: Session, job: Job) -> Optional[Notification]:
         job_type=job.job_type,
         outcome=job.status,
         clip_position=_clip_position(db, job),
+        email_status=_email_status(job, db.get(User, project.owner_id)),
     )
     db.add(notification)
     return notification
+
+
+def _email_status(job: Job, owner: User) -> Optional[NotificationEmailStatus]:
+    """PENDING when this ending is emailed, its owner turned the email on and SMTP is configured; None otherwise."""
+    wanted = (job.job_type, job.status) in EMAILED_NOTIFICATIONS and owner.email_notifications
+    return NotificationEmailStatus.PENDING if wanted and get_settings().email_enabled else None
 
 
 def _clip_position(db: Session, job: Job) -> Optional[int]:
