@@ -1,6 +1,7 @@
 import uuid
 from typing import List, Optional, Sequence, Tuple
 
+from pydantic import ValidationError
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
@@ -60,10 +61,18 @@ def _email_status(job: Job, owner: User) -> Optional[NotificationEmailStatus]:
 
 
 def _clip_position(db: Session, job: Job) -> Optional[int]:
-    """The position of a render's clip (0 is "Clip 1", as in the download names); None for other jobs or a clip that is gone."""
+    """The position of a render's clip (0 is "Clip 1", as in the download names).
+
+    None for other jobs, a clip that is gone or parameters without a clip: this runs in the transaction that ends
+    the job, and a notification must never stop a job from ending.
+    """
     if job.job_type != JobTypeEnum.CLIP_RENDER:
         return None
-    clip = db.get(Clip, ClipRenderParams.model_validate(job.parameters).clip_id)
+    try:
+        clip_id = ClipRenderParams.model_validate(job.parameters).clip_id
+    except ValidationError:
+        return None
+    clip = db.get(Clip, clip_id)
     return clip.position if clip is not None else None
 
 
