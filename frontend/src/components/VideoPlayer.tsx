@@ -19,7 +19,10 @@ const PLAYED_RANGE_ID = "played";
 type LinksState = { status: "loading" } | { status: "failed" } | { status: "ready"; links: MediaLinks };
 type WaveState = { status: "loading" } | { status: "failed" } | { status: "ready"; levels: number[] };
 
-/** What the page can ask of the player: jump to a moment, e.g. a word picked in the transcript (T4.10). */
+/**
+ * What the page can ask of the player: jump to a moment, e.g. a word picked in the transcript (T4.10).
+ * Seconds of the original recording, as transcript and clip times are; the proxy may start later in it.
+ */
 export interface VideoPlayerHandle {
   seek: (seconds: number) => void;
 }
@@ -27,7 +30,7 @@ export interface VideoPlayerHandle {
 interface VideoPlayerProps {
   projectId: string;
   ref?: Ref<VideoPlayerHandle>;
-  /** The playback position, in seconds: every frame while playing, and after each jump. */
+  /** The playback position, in seconds of the original recording: every frame while playing, and after each jump. */
   onTimeChange?: (seconds: number) => void;
 }
 
@@ -49,6 +52,12 @@ export function VideoPlayer({ projectId, ref, onTimeChange }: VideoPlayerProps) 
   const [version, setVersion] = useState(0);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  // Where the proxy starts in the original recording; read by seek and the frame loop.
+  const offset = useRef(0);
+
+  useEffect(() => {
+    offset.current = links.status === "ready" ? links.links.time_offset_seconds : 0;
+  }, [links]);
 
   useEffect(() => {
     onTimeChangeRef.current = onTimeChange;
@@ -59,7 +68,7 @@ export function VideoPlayer({ projectId, ref, onTimeChange }: VideoPlayerProps) 
     () => ({
       seek(seconds) {
         const video = videoRef.current;
-        if (video) video.currentTime = Math.max(0, seconds);
+        if (video) video.currentTime = Math.max(0, seconds - offset.current);
       },
     }),
     [],
@@ -128,7 +137,7 @@ export function VideoPlayer({ projectId, ref, onTimeChange }: VideoPlayerProps) 
 
   function reportTime() {
     const video = videoRef.current;
-    if (video) onTimeChangeRef.current?.(video.currentTime);
+    if (video) onTimeChangeRef.current?.(video.currentTime + offset.current);
   }
 
   // While playing, the position goes out every frame: timeupdate comes only about every 250 ms, too seldom to follow

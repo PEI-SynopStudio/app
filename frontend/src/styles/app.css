@@ -2026,6 +2026,28 @@
   max-width: 760px;
 }
 
+.project-video--wide {
+  max-width: none;
+}
+
+/* The player and the transcript beside it; on narrow screens the transcript goes under the player */
+.project-media {
+  display: grid;
+  gap: 24px;
+  align-items: start;
+}
+
+.project-media__video {
+  display: grid;
+  gap: 10px;
+}
+
+@media (min-width: 1024px) {
+  .project-media {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
 .video-player {
   display: grid;
   gap: 10px;
