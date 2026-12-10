@@ -1738,6 +1738,13 @@
   gap: 8px;
 }
 
+/* The project's video: import, progress and player (T4.5). Narrow, so the 16:9 player stays a sensible height. */
+.project-video {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+}
+
 .video-player {
   display: grid;
   gap: 10px;
