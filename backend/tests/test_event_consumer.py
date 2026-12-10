@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
 from app.core.config import (
+    NotificationEmailStatus,
     NotificationEventType,
     JobErrorCodeEnum,
     JobStatusEnum,
@@ -20,7 +21,7 @@ from app.core.config import (
     MediaAssetStatus,
     SourceType,
 )
-from app.database.models import Job, MediaAsset, Project, Transcript
+from app.database.models import Job, MediaAsset, Notification, Project, Transcript
 from app.schemas.job import IngestionParams, JobRequestMessage, JobUpdateEventSchema
 from app.schemas.project import ProjectCreate
 from app.services.projects.projects import create_project
@@ -58,6 +59,8 @@ def queues(monkeypatch):
         "MEDIA_EVENTS_EXCHANGE": f"{prefix}-media",
         "MEDIA_INGESTED_QUEUE": f"{prefix}-media.ingested",
         "TRANSCRIPT_READY_QUEUE": f"{prefix}-transcript.ready",
+        "NOTIFICATIONS_EXCHANGE": f"{prefix}-notifications",
+        "NOTIFICATION_EMAILS_QUEUE": f"{prefix}-notification.emails",
     }
     for constant, value in names.items():
         monkeypatch.setattr(rabbitmq_module, constant, value)
@@ -73,6 +76,7 @@ def queues(monkeypatch):
                 names["JOB_EVENTS_QUEUE"],
                 names["MEDIA_INGESTED_QUEUE"],
                 names["TRANSCRIPT_READY_QUEUE"],
+                names["NOTIFICATION_EMAILS_QUEUE"],
                 names["DEAD_LETTER_QUEUE"],
             ):
                 await channel.queue_delete(queue)
@@ -80,6 +84,7 @@ def queues(monkeypatch):
                 names["JOBS_EXCHANGE"], 
                 names["JOB_EVENTS_EXCHANGE"], 
                 names["MEDIA_EVENTS_EXCHANGE"],
+                names["NOTIFICATIONS_EXCHANGE"],
                 names["DEAD_LETTER_EXCHANGE"],
             ):
                 await channel.exchange_delete(exchange)
@@ -113,7 +118,7 @@ def progress_event(job_id, percent=50.0):
     )
 
 
-def consume(session_factory, bodies, done, hub=None, open_object_storage=None, notification_hub=None):
+def consume(session_factory, bodies, done, hub=None, open_object_storage=None, notification_hub=None, send_emails=False):
     """Publish the raw event bodies, run the consumer until `done()` holds and return the media.ingested bodies."""
 
     async def run():
@@ -121,7 +126,12 @@ def consume(session_factory, bodies, done, hub=None, open_object_storage=None, n
         async with connection:
             channel = await connection.channel()
             consumer = JobEventConsumer(
-                TEST_RABBITMQ_URL, session_factory, hub or JobProgressHub(), open_object_storage, notification_hub
+                TEST_RABBITMQ_URL,
+                session_factory,
+                hub or JobProgressHub(),
+                open_object_storage,
+                notification_hub,
+                send_emails=send_emails,
             )
             await consumer.open(channel)
             sender = await connection.channel()
@@ -270,6 +280,31 @@ def test_a_failed_job_is_handed_to_the_clients_of_its_owner(queues, session_fact
     assert (event.type, event.notification.outcome, event.notification.error_code) == (
         NotificationEventType.CREATED, JobStatusEnum.FAILED, JobErrorCodeEnum.SILENT_AUDIO
     )
+
+
+def test_a_pending_email_of_a_finished_job_is_queued_for_the_sender(queues, session_factory, db, job, user):
+    """An email still pending when the job's final event arrives, as after a delivery that could not publish it."""
+    db.get(Project, job.project_id).owner_id = user.id
+    notification = Notification(
+        user_id=user.id, project_id=job.project_id, job_id=job.id, job_type=JobTypeEnum.INGESTION,
+        outcome=JobStatusEnum.FAILED, email_status=NotificationEmailStatus.PENDING,
+    )
+    db.add(notification)
+    db.commit()
+    job_id, notification_id = job.id, notification.id
+    progress = progress_event(job_id)  # created first: the state machine ignores events older than the last one
+    failed = JobUpdateEventSchema(
+        job_id=job_id, status=JobStatusEnum.FAILED, step_progress=0, error_code=JobErrorCodeEnum.SILENT_AUDIO, error_message="silent"
+    )
+
+    consume(
+        session_factory,
+        [progress.model_dump_json().encode(), failed.model_dump_json().encode()],
+        status_is(session_factory, job_id, JobStatusEnum.FAILED),
+        send_emails=True,
+    )
+
+    assert read_media_ingested(queues["NOTIFICATION_EMAILS_QUEUE"]) == [{"notification_id": str(notification_id)}]
 
 
 def test_invalid_and_unknown_events_do_not_stop_the_consumer(queues, session_factory, job, caplog):

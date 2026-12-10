@@ -1496,6 +1496,19 @@ EMAIL_BODY = (
     "SynopStudio\n"
 )
 ERROR_EMAIL_NOT_SENT = "The SMTP server did not accept the notification email."
+# Backend to its email sender; durable, so an email waits while the sender or the SMTP server is down.
+NOTIFICATIONS_EXCHANGE = "notifications"
+NOTIFICATION_EMAILS_QUEUE = "notification.emails"
+NOTIFICATION_EMAIL_ROUTING_KEY = "notification.email"
+# A send that fails is tried again after a pause; after this many attempts the email is given up (FAILED).
+EMAIL_MAX_ATTEMPTS = 5
+EMAIL_RETRY_SECONDS = 30.0
+LOG_EMAIL_SENDER_UNAVAILABLE = "Email sender cannot reach the broker or the database, retrying: %s"
+LOG_EMAIL_REQUEST_INVALID = "Invalid email request discarded: %s"
+LOG_EMAIL_SENDER_FAILED = "Email of notification %s could not be handled"
+LOG_EMAIL_SENT = "Email of notification %s sent"
+LOG_EMAIL_RETRY = "Email of notification %s not sent (attempt %d), trying again"
+LOG_EMAIL_GIVEN_UP = "Email of notification %s not sent after %d attempts; given up"
 
 
 # --- Evaluation dataset (T4.26, docs/evaluation-dataset.md) ---

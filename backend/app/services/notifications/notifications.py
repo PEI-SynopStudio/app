@@ -137,6 +137,14 @@ def job_notifications(db: Session, job_ids: Sequence[uuid.UUID]) -> List[Tuple[u
     return [(notification.user_id, _response(notification, title, code)) for notification, title, code in rows]
 
 
+def pending_emails(db: Session, job_id: uuid.UUID) -> List[uuid.UUID]:
+    """The notifications of the job whose email is still waiting to be sent."""
+    query = select(Notification.id).where(
+        Notification.job_id == job_id, Notification.email_status == NotificationEmailStatus.PENDING
+    )
+    return list(db.scalars(query))
+
+
 def _with_details():
     """A notification with what its message needs: the project's title and why the job failed."""
     return (

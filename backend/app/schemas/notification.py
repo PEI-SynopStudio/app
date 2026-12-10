@@ -45,3 +45,9 @@ class NotificationEvent(BaseModel):
 
     type: NotificationEventType
     notification: Optional[NotificationResponse] = None
+
+
+class NotificationEmailMessage(BaseModel):
+    """Backend to its email sender: only the ID, so the address and the text are read when the email is sent."""
+
+    notification_id: uuid.UUID
