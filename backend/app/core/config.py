@@ -1448,6 +1448,9 @@ NOTIFICATION_LIST_MAX_LIMIT = 100
 NOTIFICATION_LIST_MIN_OFFSET = 0
 ERROR_INVALID_NOTIFICATION_ID = "Invalid notification ID: {notification_id!r}"
 ERROR_NOTIFICATION_NOT_FOUND = "Notification not found: {notification_id}"
+NOTIFICATIONS_WS_ROUTE = "/ws"
+# Messages a socket may still owe its client; one that falls this far behind reads the list again when it reconnects.
+NOTIFICATION_QUEUE_SIZE = 100
 
 
 class NotificationEmailStatus(str, Enum):
@@ -1455,6 +1458,12 @@ class NotificationEmailStatus(str, Enum):
     PENDING = "pending"  # waiting in the queue of the email sender
     SENT = "sent"
     FAILED = "failed"  # every attempt failed; the job is never changed
+
+
+class NotificationEventType(str, Enum):
+    """Messages of the notifications socket."""
+    READY = "ready"  # the server is watching: the client reads the list now, so nothing created meanwhile is missed
+    CREATED = "created"
 
 
 # --- Evaluation dataset (T4.26, docs/evaluation-dataset.md) ---

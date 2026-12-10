@@ -1,5 +1,5 @@
 import uuid
-from typing import Optional
+from typing import List, Optional, Sequence, Tuple
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
@@ -71,9 +71,7 @@ def list_notifications(
         select(func.count(), func.count().filter(Notification.read_at.is_(None))).where(Notification.user_id == user.id)
     ).one()
     rows = db.execute(
-        select(Notification, Project.title, Job.error_code)
-        .join(Project, Project.id == Notification.project_id)
-        .join(Job, Job.id == Notification.job_id)
+        _with_details()
         .where(Notification.user_id == user.id)
         .order_by(Notification.created_at.desc(), Notification.id.desc())
         .limit(limit)
@@ -119,6 +117,23 @@ def update_settings(db: Session, user: User, settings: NotificationSettings) -> 
     user.email_notifications = settings.email_enabled
     db.commit()
     return read_settings(user)
+
+
+def job_notifications(db: Session, job_ids: Sequence[uuid.UUID]) -> List[Tuple[uuid.UUID, NotificationResponse]]:
+    """The notifications of these jobs with the user each belongs to, for that user's open sockets."""
+    if not job_ids:
+        return []
+    rows = db.execute(_with_details().where(Notification.job_id.in_(job_ids)))
+    return [(notification.user_id, _response(notification, title, code)) for notification, title, code in rows]
+
+
+def _with_details():
+    """A notification with what its message needs: the project's title and why the job failed."""
+    return (
+        select(Notification, Project.title, Job.error_code)
+        .join(Project, Project.id == Notification.project_id)
+        .join(Job, Job.id == Notification.job_id)
+    )
 
 
 def _own_notification(db: Session, user: User, notification_id: str) -> Notification:

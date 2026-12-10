@@ -1,8 +1,13 @@
-from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy.orm import Session
+import asyncio
+import uuid
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.dependencies import get_current_user
 from app.api.errors import SERVICE_ERRORS, http_error
+from app.api.progress import stream_updates
 from app.core.config import (
     NOTIFICATION_LIST_DEFAULT_LIMIT,
     NOTIFICATION_LIST_MAX_LIMIT,
@@ -15,11 +20,16 @@ from app.core.config import (
     NOTIFICATIONS_READ_ROUTE,
     NOTIFICATIONS_ROUTE_PREFIX,
     NOTIFICATIONS_ROUTE_TAG,
+    NOTIFICATIONS_WS_ROUTE,
     ROUTE_ROOT,
+    SESSION_COOKIE_NAME,
+    WS_CLOSE_NOT_AUTHENTICATED,
+    NotificationEventType,
 )
 from app.database.models import User
-from app.database.session import get_db
-from app.schemas.notification import NotificationPage, NotificationSettings
+from app.database.session import get_db, get_session_factory
+from app.schemas.notification import NotificationEvent, NotificationPage, NotificationSettings
+from app.services.auth.auth import resolve_session
 from app.services.notifications.notifications import (
     delete_notification,
     delete_read_notifications,
@@ -29,6 +39,7 @@ from app.services.notifications.notifications import (
     read_settings,
     update_settings,
 )
+from app.services.notifications.hub import NotificationHub, get_notification_hub
 
 router = APIRouter(prefix=NOTIFICATIONS_ROUTE_PREFIX, tags=[NOTIFICATIONS_ROUTE_TAG])
 
@@ -93,3 +104,32 @@ def delete_one(notification_id: str, user: User = Depends(get_current_user), db:
         delete_notification(db, user, notification_id)
     except SERVICE_ERRORS as exc:
         raise http_error(exc) from exc
+
+
+# Push each new notification of the signed-in user while the socket stays open; the browser sends the session cookie.
+# Source: T4.39 (new notifications appear without reloading the page); architecture §1 (WebSockets).
+@router.websocket(NOTIFICATIONS_WS_ROUTE)
+async def watch_notifications(
+    websocket: WebSocket,
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    hub: NotificationHub = Depends(get_notification_hub),
+):
+    """Accepted before checking the session, because a browser cannot read why a handshake was refused."""
+    await websocket.accept()
+    user_id = await asyncio.to_thread(_signed_in_user, session_factory, websocket.cookies.get(SESSION_COOKIE_NAME))
+    if user_id is None:
+        await websocket.close(code=WS_CLOSE_NOT_AUTHENTICATED)
+        return
+    try:
+        with hub.watch(user_id) as events:
+            await websocket.send_text(NotificationEvent(type=NotificationEventType.READY).model_dump_json())
+            await stream_updates(websocket, events)
+    except WebSocketDisconnect:
+        pass
+
+
+def _signed_in_user(session_factory: sessionmaker[Session], token: Optional[str]) -> Optional[uuid.UUID]:
+    """A short session, as in progress.py; the session is checked once, when the connection opens."""
+    with session_factory() as db:
+        session = resolve_session(db, token)
+        return session.user_id if session is not None else None

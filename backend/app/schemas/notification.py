@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel
 
-from app.core.config import JobErrorCodeEnum, JobStatusEnum, JobTypeEnum
+from app.core.config import JobErrorCodeEnum, JobStatusEnum, JobTypeEnum, NotificationEventType
 
 
 class NotificationResponse(BaseModel):
@@ -38,3 +38,10 @@ class NotificationSettings(BaseModel):
     """The user's choice of email: one when the transcript is ready and one when the clips are generated."""
 
     email_enabled: bool
+
+
+class NotificationEvent(BaseModel):
+    """A message of the notifications socket: READY once the server watches, then CREATED for each new one."""
+
+    type: NotificationEventType
+    notification: Optional[NotificationResponse] = None

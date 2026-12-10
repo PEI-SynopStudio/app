@@ -21,6 +21,7 @@ from app.core.config import (
     LOG_EVENT_NOT_APPLIED,
     LOG_EVENT_UNKNOWN_JOB,
     MEDIA_INGESTED_EVENT,
+    NOTIFIED_JOB_STATUSES,
     TRANSCRIPT_READY_EVENT,
     ApplyOutcome,
     JobStatusEnum,
@@ -29,6 +30,7 @@ from app.core.config import (
 from app.core.exceptions import JobNotFoundError
 from app.database.models import Job, Transcript
 from app.schemas.job import JobStatusResponseSchema, JobUpdateEventSchema
+from app.services.notifications.hub import NotificationHub, notify_watchers
 from app.services.storage.object_storage import ObjectStorage, ObjectStorageError
 from app.services.video.metadata import IngestionOutput
 from app.services.workflow.jobs import apply_job_event
@@ -72,11 +74,13 @@ class JobEventConsumer:
         session_factory: sessionmaker[Session],
         hub: JobProgressHub,
         open_object_storage: Optional[Callable[[], ObjectStorage]] = None,
+        notification_hub: Optional[NotificationHub] = None,
     ) -> None:
         self._url = url
         self._session_factory = session_factory
         self._hub = hub
         self._open_object_storage = open_object_storage
+        self._notification_hub = notification_hub
 
     async def run(self) -> None:
         """Runs until cancelled, connecting again whenever the connection is lost.
@@ -116,6 +120,9 @@ class JobEventConsumer:
                 self._hub.publish(update)
             if announcement is not None:
                 await self._announce(announcement)
+            # Last, so a failure here cannot hold back the announcement that starts the next job.
+            if self._notification_hub is not None and update is not None and update.status in NOTIFIED_JOB_STATUSES:
+                await notify_watchers(self._notification_hub, self._session_factory, [update.job_id])
         except JobNotFoundError:
             # The project was deleted while its job was running.
             logger.warning(LOG_EVENT_UNKNOWN_JOB, event.job_id)

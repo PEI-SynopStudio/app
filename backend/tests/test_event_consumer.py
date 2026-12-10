@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
 from app.core.config import (
+    NotificationEventType,
     JobErrorCodeEnum,
     JobStatusEnum,
     JobStepProcessingEnum,
@@ -19,7 +20,7 @@ from app.core.config import (
     MediaAssetStatus,
     SourceType,
 )
-from app.database.models import Job, MediaAsset, Transcript
+from app.database.models import Job, MediaAsset, Project, Transcript
 from app.schemas.job import IngestionParams, JobRequestMessage, JobUpdateEventSchema
 from app.schemas.project import ProjectCreate
 from app.services.projects.projects import create_project
@@ -28,6 +29,7 @@ from app.services.storage.object_storage import ObjectStorageError
 from app.services.workflow import event_consumer, rabbitmq as rabbitmq_module
 from app.services.workflow.event_consumer import JobEventConsumer
 from app.services.workflow.jobs import create_ingestion_job, queue_job, cancel_job
+from app.services.notifications.hub import NotificationHub
 from app.services.workflow.progress_hub import JobProgressHub
 from in_memory_object_storage import InMemoryObjectStorage
 from app.services.workflow.rabbitmq import RabbitMQDispatcher
@@ -111,14 +113,16 @@ def progress_event(job_id, percent=50.0):
     )
 
 
-def consume(session_factory, bodies, done, hub=None, open_object_storage=None):
+def consume(session_factory, bodies, done, hub=None, open_object_storage=None, notification_hub=None):
     """Publish the raw event bodies, run the consumer until `done()` holds and return the media.ingested bodies."""
 
     async def run():
         connection = await aio_pika.connect(TEST_RABBITMQ_URL)
         async with connection:
             channel = await connection.channel()
-            consumer = JobEventConsumer(TEST_RABBITMQ_URL, session_factory, hub or JobProgressHub(), open_object_storage)
+            consumer = JobEventConsumer(
+                TEST_RABBITMQ_URL, session_factory, hub or JobProgressHub(), open_object_storage, notification_hub
+            )
             await consumer.open(channel)
             sender = await connection.channel()
             exchange, _ = await rabbitmq_module.declare_event_queue(sender)
@@ -242,6 +246,30 @@ def test_failed_job_announces_nothing(queues, session_factory, job):
     consume(session_factory, events, status_is(session_factory, job_id, JobStatusEnum.FAILED))
 
     assert read_media_ingested(queues["MEDIA_INGESTED_QUEUE"]) == []
+
+
+def test_a_failed_job_is_handed_to_the_clients_of_its_owner(queues, session_factory, db, job, user):
+    db.get(Project, job.project_id).owner_id = user.id
+    db.commit()
+    job_id = job.id
+    progress = progress_event(job_id)  # created first: the state machine ignores events older than the last one
+    failed = JobUpdateEventSchema(
+        job_id=job_id, status=JobStatusEnum.FAILED, step_progress=0, error_code=JobErrorCodeEnum.SILENT_AUDIO, error_message="silent"
+    )
+    hub = NotificationHub()
+
+    with hub.watch(user.id) as events:
+        consume(
+            session_factory,
+            [progress.model_dump_json().encode(), failed.model_dump_json().encode()],
+            status_is(session_factory, job_id, JobStatusEnum.FAILED),
+            notification_hub=hub,
+        )
+        event = events.get_nowait()
+
+    assert (event.type, event.notification.outcome, event.notification.error_code) == (
+        NotificationEventType.CREATED, JobStatusEnum.FAILED, JobErrorCodeEnum.SILENT_AUDIO
+    )
 
 
 def test_invalid_and_unknown_events_do_not_stop_the_consumer(queues, session_factory, job, caplog):
