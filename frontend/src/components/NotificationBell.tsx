@@ -32,26 +32,25 @@ function bellLabel(unread: number): string {
 /** The bell beside the logo (T4.39): how many notifications are unread, and the newest ones in a panel. */
 export function NotificationBell() {
   const state = useNotifications();
-  const [open, setOpen] = useState(false);
+  // The page the panel was opened on: going to another page closes it, with no effect needed.
+  const [openOn, setOpenOn] = useState<string | null>(null);
   const [markAllFailed, setMarkAllFailed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   const { pathname } = useLocation();
+  const open = openOn === pathname;
   const unread = state.status === "ready" ? state.unread : 0;
-
-  // Going to another page closes the panel.
-  useEffect(() => setOpen(false), [pathname]);
 
   // While open: a click outside or Escape closes it; Escape gives the focus back to the bell.
   useEffect(() => {
     if (!open) return;
     function onPointerDown(event: PointerEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      if (!rootRef.current?.contains(event.target as Node)) setOpenOn(null);
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
-      setOpen(false);
+      setOpenOn(null);
       buttonRef.current?.focus();
     }
     document.addEventListener("pointerdown", onPointerDown);
@@ -73,7 +72,7 @@ export function NotificationBell() {
 
   // Opening one reads it; if that fails, it stays unread and the next read of the list shows it so.
   function handleOpen(notification: AppNotification) {
-    setOpen(false);
+    setOpenOn(null);
     if (!notification.read) markNotificationRead(notification.id).catch(() => undefined);
   }
 
@@ -86,7 +85,7 @@ export function NotificationBell() {
         aria-label={bellLabel(unread)}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => setOpenOn(open ? null : pathname)}
       >
         <IconBell />
         {unread > 0 && (
@@ -112,7 +111,7 @@ export function NotificationBell() {
             </p>
           )}
           <PanelBody state={state} onOpen={handleOpen} />
-          <Link to={PATHS.notifications} className="notification-panel__footer">
+          <Link to={PATHS.notifications} className="notification-panel__footer" onClick={() => setOpenOn(null)}>
             {TEXT.viewAll}
           </Link>
         </div>
