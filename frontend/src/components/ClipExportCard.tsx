@@ -3,6 +3,7 @@ import type { ClipExportState } from "../hooks/useClipExports";
 import type { ClipRenderState } from "../hooks/useClipRenders";
 import type { Clip } from "../lib/clips";
 import type { ExportFile } from "../lib/exports";
+import { clipSubtitlesTrack } from "../lib/renders";
 import { formatBytes, formatTime, formatTimecode, plural } from "../lib/utils";
 import { ClipRenderPanel } from "./ClipRenderPanel";
 import { IconDownload } from "./Icons";
@@ -27,6 +28,8 @@ const FILE_LABELS: Record<ExportFile["kind"], string> = {
 interface ClipExportCardProps {
   clip: Clip;
   number: number;
+  /** The transcript's language, for the subtitles shown over the video files. */
+  language: string;
   /** The clip's video files are made, so its downloads can be read. */
   ready: boolean;
   render: ClipRenderState | undefined;
@@ -80,7 +83,13 @@ export function ClipExportCard({
       {ready ? (
         <Downloads state={download} titleId={titleId} onReload={onReloadDownload} />
       ) : (
-        <ClipRenderPanel state={render} titleId={titleId} onRender={onRender} onReload={onReloadRender} />
+        <ClipRenderPanel
+          state={render}
+          titleId={titleId}
+          subtitles={clipSubtitlesTrack(clip.project_id, clip.id, language)}
+          onRender={onRender}
+          onReload={onReloadRender}
+        />
       )}
     </article>
   );

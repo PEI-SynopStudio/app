@@ -142,6 +142,7 @@ function ExportView({ project, clips }: ExportViewProps) {
               <ClipExportCard
                 clip={clip}
                 number={clip.position + 1}
+                language={project.language}
                 ready={isReady(renders.renders[clip.id])}
                 render={renders.renders[clip.id]}
                 download={downloads.exports[clip.id]}

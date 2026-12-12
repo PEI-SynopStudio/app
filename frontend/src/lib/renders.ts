@@ -2,11 +2,13 @@
 // Source: backend/app/api/renders.py; backend/app/schemas/render_api.py (ClipRenderResponse, RenderedFileResponse);
 // backend/app/schemas/render.py (RenderedPart); backend/app/core/config.py (JobTypeEnum.CLIP_RENDER, AspectRatioEnum).
 
-import { apiFetch } from "./api";
+import type { CaptionStyle } from "../data/options";
+import { apiFetch, apiUrl } from "./api";
 import type { ClipAspectRatio } from "./clips";
 import type { Job } from "./ingestion";
 
 const renderRoute = (projectId: string, clipId: string) => `/projects/${projectId}/clips/${clipId}/render`;
+const subtitlesRoute = (projectId: string, clipId: string) => `/projects/${projectId}/clips/${clipId}/subtitles`;
 
 export const RENDER_JOB_TYPE: Job["job_type"] = "clip_render";
 
@@ -18,6 +20,8 @@ export interface RenderedFile {
   frame_rate: number;
   duration_seconds: number;
   size_bytes: number;
+  /** The caption style burned into the file, or null: the player then shows the clip's WebVTT over it. */
+  subtitles_style: CaptionStyle | null;
   /** Plays the file. */
   url: string;
   /** Saves the file under a name like clip-3-portrait.mp4. */
@@ -51,4 +55,16 @@ export function requestRender(projectId: string, clipId: string): Promise<Job> {
 /** The clip's render, with new signed links on every read. */
 export function readRender(projectId: string, clipId: string): Promise<ClipRender> {
   return apiFetch<ClipRender>(renderRoute(projectId, clipId));
+}
+
+/** A clip's WebVTT for a <track>: read on this origin with the session cookie, so it needs no signed link. */
+export interface SubtitlesTrack {
+  url: string;
+  /** The transcript's language, for the track's srclang. */
+  language: string;
+}
+
+/** The WebVTT of an approved, rendered clip (GET .../subtitles), as the transcript is now. */
+export function clipSubtitlesTrack(projectId: string, clipId: string, language: string): SubtitlesTrack {
+  return { url: apiUrl(subtitlesRoute(projectId, clipId)), language };
 }
