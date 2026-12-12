@@ -133,6 +133,41 @@ def test_original_seconds_are_cut_from_the_source_that_starts_at_the_offset(stor
     for time, number in frame_numbers(rendered):
         assert number == shown_number(source_time(in_source, starts, time))
 
+@pytest.mark.skipif(
+    not (SUBTITLE_FONT_DIR / SUBTITLE_FONT_FILE).exists(), reason="DejaVu fonts not installed (fonts-dejavu-core)"
+)
+def test_the_subtitles_are_burned_into_both_files(storage, object_storage, project_id, tmp_path):
+    cue = SubtitleCue(start=0.2, end=0.6, lines=["Bom dia."])
+    subtitles = RenderSubtitles(style=CaptionStyle.CLASSIC, cues=[cue])
+
+    plain, _ = run(storage, object_storage, request(project_id))
+    burned, _ = run(storage, object_storage, request(project_id, subtitles=subtitles))
+
+    plain_files = ClipRenderOutput.model_validate(plain.output).files
+    burned_files = ClipRenderOutput.model_validate(burned.output).files
+    assert [file.subtitles_style for file in plain_files] == [None, None]
+    assert [file.subtitles_style for file in burned_files] == [CaptionStyle.CLASSIC, CaptionStyle.CLASSIC]
+    for without, with_cue in zip(plain_files, burned_files):
+        image = draw_cue(cue.lines, with_cue.width, with_cue.height, CaptionStyle.CLASSIC)
+        rows, columns, _ = image.pixels.shape
+        area = (slice(image.y, image.y + rows), slice(image.x, image.x + columns))
+        frames = zip(
+            grey_frames(object_storage, project_id, without.key, tmp_path / "plain.mp4"),
+            grey_frames(object_storage, project_id, with_cue.key, tmp_path / "burned.mp4"),
+        )
+        for number, (a, b) in enumerate(frames):
+            difference = np.abs(a[area].astype(int) - b[area].astype(int)).mean()
+            if cue.start <= number / FRAME_RATE < cue.end:
+                assert difference > 20, (with_cue.aspect_ratio, number)
+            else:
+                assert difference < 5, (with_cue.aspect_ratio, number)
+
+
+def grey_frames(object_storage, project_id, key, path):
+    path.write_bytes(object_storage.objects[(project_id, key)])
+    with av.open(str(path)) as container:
+        return [frame.to_ndarray(format="gray") for frame in container.decode(video=0)]
+
 
 def test_the_scratch_files_are_removed(storage, object_storage, project_id):
     job = request(project_id)
