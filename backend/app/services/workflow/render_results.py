@@ -1,4 +1,5 @@
 import uuid
+from pathlib import PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from sqlalchemy.orm import Session
@@ -9,6 +10,8 @@ from app.core.config import (
     AUDIT_DETAIL_ERROR_CODE,
     AUDIT_DETAIL_JOB_ID,
     AUDIT_DETAIL_KEYS,
+    EXPORT_METADATA_FILE,
+    EXPORT_SUBTITLES_FILE,
     JSON_DUMP_MODE,
     RENDER_FILE_KEY_FIELD,
     AuditAction,
@@ -60,6 +63,18 @@ def discard_clip_render(
         return
     _discard(db, object_storage, clip.project_id, clip.id, render.job_id, render.files, actor)
     render.files = render.parts = render.rendered_at = None
+
+# Where the files exported with a render go: in the folder of its MP4 files, so they are removed together.
+# Source: T4.24 (FR19), T4.22; MS2 FR15 (nothing rendered or exported stays without approval).
+def export_file_key(files: Sequence[Dict[str, Any]], name: str) -> str:
+    """The key of the exported file with this name, next to the given rendered files (all in one folder)."""
+    return str(PurePosixPath(files[0][RENDER_FILE_KEY_FIELD]).parent / name)
+
+
+def export_file_keys(files: Sequence[Dict[str, Any]]) -> List[str]:
+    """The keys of every file that can be exported with the given rendered files, for each of their folders."""
+    folders = dict.fromkeys(PurePosixPath(file[RENDER_FILE_KEY_FIELD]).parent for file in files)
+    return [str(folder / name) for folder in folders for name in (EXPORT_SUBTITLES_FILE, EXPORT_METADATA_FILE)]
 
 
 def _record_success(db: Session, job: Job, params: ClipRenderParams, object_storage: ObjectStorage) -> None:
@@ -118,5 +133,6 @@ def _discard(
 
 
 def _delete(object_storage: ObjectStorage, project_id: uuid.UUID, files: Sequence[Dict[str, Any]]) -> None:
-    for file in files:
-        object_storage.delete(str(project_id), file[RENDER_FILE_KEY_FIELD])
+    """The exported subtitles and metadata go with the videos; deleting files never exported does nothing."""
+    for key in [file[RENDER_FILE_KEY_FIELD] for file in files] + export_file_keys(files):
+        object_storage.delete(str(project_id), key)
