@@ -2,7 +2,7 @@ from pathlib import Path
 
 from app.schemas.clips import Sentence
 from app.schemas.transcript import TranscriptDocument, TranscriptSegment, TranscriptWord
-from app.services.clips.sentences import build_sentences, format_sentences, join_words
+from app.services.clips.sentences import attaches_to_previous, build_sentences, format_sentences, join_words
 
 SHORT_TRANSCRIPT = Path(__file__).parent / "data" / "clips" / "short_transcript.json"
 
@@ -195,3 +195,9 @@ def test_a_sentence_takes_the_speaker_of_its_first_labelled_word():
     sentences = build_sentences(document([("hum", 0.0, 0.2), ("Bom", 0.3, 0.5, "SPEAKER_02"), ("dia.", 0.6, 0.9, "SPEAKER_02")]))
 
     assert [(item.text, item.speaker) for item in sentences] == [("hum Bom dia.", "SPEAKER_02")]
+
+
+def test_only_a_hyphenated_part_attaches_to_the_previous_word():
+    words = ("-nos", "-dia", "-", "-5", "nos")
+
+    assert [attaches_to_previous(word) for word in words] == [True, True, False, False, False]

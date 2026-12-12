@@ -12,6 +12,7 @@ from app.core.config import (
 from app.core.exceptions import JobDispatchError, JobNotFoundError, ConflictError, DomainValidationError
 from app.services.auth.identity_provider import IdentityProviderError
 from app.services.clips.clips import ClipNotFoundError, ClipsTranscriptNotReadyError
+from app.services.clips.exports import ClipNotRenderedError
 from app.services.clips.renders import ClipNotApprovedError
 from app.services.notifications.notifications import NotificationNotFoundError
 from app.services.projects.documents import DocumentNotFoundError
@@ -48,6 +49,7 @@ SERVICE_ERRORS = (
     ClipProposalAlreadyRunningError,
     ClipRenderAlreadyRunningError,
     ClipNotApprovedError,
+    ClipNotRenderedError,
     ClipsTranscriptNotReadyError,
     JobNotFoundError,
     JobDispatchError,
@@ -92,6 +94,7 @@ def http_error(exc: Exception) -> HTTPException:
             ClipProposalAlreadyRunningError,
             ClipRenderAlreadyRunningError,
             ClipNotApprovedError,
+            ClipNotRenderedError,
             ClipsTranscriptNotReadyError,
             TranscriptAlreadyExistsError,
             UploadIncompleteError,

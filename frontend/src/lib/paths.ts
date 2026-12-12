@@ -89,3 +89,8 @@ export function clipSettingsPath(projectId: string): string {
 export function clipEditorPath(projectId: string, clipId: string): string {
   return `${projectClipsPath(projectId)}/${clipId}/edit`;
 }
+
+/** The export of a project's approved clips: video files, subtitles and metadata (FR19, T4.24). */
+export function projectExportPath(projectId: string): string {
+  return `${projectPath(projectId)}/export`;
+}
