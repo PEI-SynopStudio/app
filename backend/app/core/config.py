@@ -1523,6 +1523,14 @@ SUBTITLE_LOOKS = {
     ),
 }
 
+
+# Blending into the encoder's yuv420p frames, limited range: luma goes from 16 (black) to 235 (white) and greys have
+# neutral chroma; one chroma sample covers 2 x 2 pixels.
+SUBTITLE_LUMA_BLACK = 16
+SUBTITLE_LUMA_RANGE = 219
+SUBTITLE_NEUTRAL_CHROMA = 128
+SUBTITLE_CHROMA_SUBSAMPLING = 2
+
 # --- Transcript corrections (T4.9; FR18) ---
 TRANSCRIPT_WORD_ROUTE = "/{project_id}/transcript/words/{position}"
 TRANSCRIPT_WORD_MAX_LENGTH = 100
