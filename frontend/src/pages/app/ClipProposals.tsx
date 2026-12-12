@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ClipJobProgress } from "../../components/ClipJobProgress";
 import { ClipRenderPanel } from "../../components/ClipRenderPanel";
-import { IconArrowLeft } from "../../components/Icons";
+import { IconArrowLeft, IconDownload } from "../../components/Icons";
 import { ProposalCard } from "../../components/ProposalCard";
 import { ProposalPlayer, type PlayRequest } from "../../components/ProposalPlayer";
 import { StatusPanel } from "../../components/StatusPanel";
@@ -26,7 +26,7 @@ import {
 } from "../../lib/clips";
 import { MOTION_OK } from "../../lib/gsap";
 import type { Job } from "../../lib/ingestion";
-import { clipSettingsPath, PATHS, projectPath } from "../../lib/paths";
+import { clipSettingsPath, PATHS, projectExportPath, projectPath } from "../../lib/paths";
 import { fetchProject, type Project } from "../../lib/projects";
 
 const MESSAGES = {
@@ -38,6 +38,7 @@ const MESSAGES = {
     "Play each clip, check where it comes from in the original, then approve or reject it. Approving a clip makes its 16:9 and 9:16 video files; nothing is rendered before.",
   generate: "Generate clips",
   generateAgain: "Generate again",
+  export: "Export approved clips",
   tryAgain: "Try again",
   empty: "No clips yet. Choose the durations, subject and format, and the AI proposes clips for you to review.",
   emptyGenerating: "The proposals show up here as soon as the AI finishes.",
@@ -215,11 +216,18 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
           <h1 className="page-title">{MESSAGES.title}</h1>
           <p className="page-subtitle">{MESSAGES.subtitle}</p>
         </div>
-        {!active && (
+        {(!active || approvedIds.length > 0) && (
           <div className="header-actions">
-            <Link to={clipSettingsPath(project.id)} className="btn btn--ghost">
-              {clips.length > 0 ? MESSAGES.generateAgain : MESSAGES.generate}
-            </Link>
+            {approvedIds.length > 0 && (
+              <Link to={projectExportPath(project.id)} className="btn btn--primary">
+                <IconDownload /> {MESSAGES.export}
+              </Link>
+            )}
+            {!active && (
+              <Link to={clipSettingsPath(project.id)} className="btn btn--ghost">
+                {clips.length > 0 ? MESSAGES.generateAgain : MESSAGES.generate}
+              </Link>
+            )}
           </div>
         )}
       </header>

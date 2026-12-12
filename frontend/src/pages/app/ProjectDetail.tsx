@@ -11,7 +11,7 @@ import { ApiError, HTTP_STATUS } from "../../lib/api";
 import { clipJobErrorMessage } from "../../lib/clipErrors";
 import { isJobActive, readClips, type ClipList } from "../../lib/clips";
 import { readIngestion, type IngestionOverview } from "../../lib/ingestion";
-import { clipSettingsPath, PATHS, projectClipsPath, projectHistoryPath } from "../../lib/paths";
+import { clipSettingsPath, PATHS, projectClipsPath, projectExportPath, projectHistoryPath } from "../../lib/paths";
 import {
   fetchProject,
   licenseTypeLabel,
@@ -52,6 +52,7 @@ const CLIPS_ACTIONS = {
   otherSettings: "Try other settings",
   settings: "Clip settings",
   retry: "Try again",
+  export: "Export approved clips",
 } as const;
 
 type Load =
@@ -360,10 +361,12 @@ function clipsStateOf(projectId: string, list: ClipList, projectStatus: ProjectS
   if (clips.length > 0) {
     const toReview = clips.filter((clip) => clip.status === "proposed").length;
     const approved = clips.filter((clip) => clip.status === "approved").length;
+    const actions = [proposals(CLIPS_ACTIONS.review, true), settings(CLIPS_ACTIONS.again, false)];
+    if (approved > 0) actions.push({ label: CLIPS_ACTIONS.export, to: projectExportPath(projectId), primary: false });
     return {
       title: plural(clips.length, "clip", "clips"),
       text: `${toReview} to review · ${approved} approved`,
-      actions: [proposals(CLIPS_ACTIONS.review, true), settings(CLIPS_ACTIONS.again, false)],
+      actions,
     };
   }
   if (job?.status === "failed") {
