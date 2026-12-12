@@ -1417,6 +1417,50 @@ RENDER_CONTENT_TYPE = "video/mp4"
 RENDER_DOWNLOAD_NAME = "clip-{number}-{file}"
 CONTENT_DISPOSITION_ATTACHMENT = 'attachment; filename="{name}"'
 
+# --- Clip export (T4.24; FR15, FR16, FR19; MS3 §1.3.1, §1.3.4) ---
+EXPORTS_ROUTE_TAG = "exports"
+CLIP_EXPORT_ROUTE = "/{project_id}/clips/{clip_id}/export"
+ERROR_CLIP_EXPORT_NOT_APPROVED = "Clip {clip_id} is not approved; only approved clips are exported."
+ERROR_CLIP_NOT_RENDERED = "Clip {clip_id} has no video files yet; it can be exported once its render finishes."
+# The subtitles and the metadata are written next to the MP4 files, in the folder of their render job, so they go
+# with them when the render is replaced or discarded. They are written again on every export, so a word corrected
+# after the render is exported as corrected.
+EXPORT_SUBTITLES_FILE = "subtitles.vtt"
+EXPORT_METADATA_FILE = "metadata.json"
+EXPORT_SUBTITLES_CONTENT_TYPE = "text/vtt; charset=utf-8"
+EXPORT_METADATA_CONTENT_TYPE = "application/json"
+EXPORT_TEXT_ENCODING = "utf-8"
+EXPORT_METADATA_INDENT = 2
+# Version of the metadata.json format: a change that breaks its readers gets a new one.
+EXPORT_METADATA_VERSION = 1
+# The clip's text the AI wrote (FR16); the subtitles are the transcript, word for word (FR15).
+EXPORT_AI_GENERATED_FIELDS = ("title", "rationale")
+
+
+class ExportFileKindEnum(str, Enum):
+    VIDEO = "video"
+    SUBTITLES = "subtitles"
+    METADATA = "metadata"
+
+
+# WebVTT subtitles (MS3 §1.3.4): cues of whole words, at most two lines each. A new cue starts after the end of a
+# sentence, at a new part of the clip, at a change of speaker, after a pause, or when the cue would grow too long.
+WEBVTT_HEADER = "WEBVTT"
+WEBVTT_CUE_TIMING = "{start} --> {end}"
+WEBVTT_TIMESTAMP = "{hours:02d}:{minutes:02d}:{seconds:02d}.{milliseconds:03d}"
+WEBVTT_LINE_SEPARATOR = "\n"
+WEBVTT_BLOCK_SEPARATOR = "\n\n"
+WEBVTT_LINE_MAX_CHARACTERS = 42
+WEBVTT_CUE_MAX_LINES = 2
+WEBVTT_CUE_MAX_SECONDS = 6.0
+WEBVTT_CUE_MAX_PAUSE_SECONDS = 1.0
+# A word without duration still shows for this long.
+WEBVTT_CUE_MIN_SECONDS = 0.04
+MILLISECONDS_PER_SECOND = 1000
+SECONDS_PER_MINUTE = 60
+SECONDS_PER_HOUR = 3600
+ERROR_SUBTITLE_PARTS_MISMATCH = "Subtitles need the words of every rendered part: {parts} parts, {intervals} intervals."
+
 # --- Transcript corrections (T4.9; FR18) ---
 TRANSCRIPT_WORD_ROUTE = "/{project_id}/transcript/words/{position}"
 TRANSCRIPT_WORD_MAX_LENGTH = 100
