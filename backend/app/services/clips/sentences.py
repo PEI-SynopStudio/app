@@ -54,6 +54,11 @@ def join_words(words: Iterable[str]) -> str:
     return _ATTACHED_GAP.sub(WORD_ATTACHED_GAP_REPLACEMENT, SENTENCE_WORD_SEPARATOR.join(words))
 
 
+def attaches_to_previous(word: str) -> bool:
+    """Whether join_words writes the word right after the previous one, with no separator ("-nos" after "motiva")."""
+    return _ATTACHED_GAP.match(SENTENCE_WORD_SEPARATOR + word) is not None
+
+
 def _ends_sentence(first: TranscriptWord, word: TranscriptWord, following: TranscriptWord, word_count: int) -> bool:
     return (
         (word.text.endswith(SENTENCE_END_CHARACTERS) and word.text.lower() not in SENTENCE_ABBREVIATIONS)
