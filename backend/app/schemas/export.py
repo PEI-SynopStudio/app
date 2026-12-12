@@ -67,3 +67,4 @@ class ClipExportMetadata(BaseModel):
     intervals: List[ExportInterval] = Field(min_length=1)
     ai: ExportAIMarking
     videos: List[ExportVideo] = Field(min_length=1)
+    subtitles_file: str  # the WebVTT exported with the videos

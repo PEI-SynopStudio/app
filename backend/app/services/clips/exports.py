@@ -12,6 +12,8 @@ from app.core.config import (
     EXPORT_METADATA_CONTENT_TYPE,
     EXPORT_METADATA_FILE,
     EXPORT_METADATA_INDENT,
+    EXPORT_SUBTITLES_CONTENT_TYPE,
+    EXPORT_SUBTITLES_FILE,
     EXPORT_TEXT_ENCODING,
     RENDER_CONTENT_TYPE,
     RENDER_DOWNLOAD_NAME,
@@ -26,9 +28,11 @@ from app.schemas.clips import SourceInterval
 from app.schemas.export import ClipExportMetadata, ExportAIMarking, ExportInterval, ExportSource, ExportVideo
 from app.schemas.export_api import ClipExportResponse, ExportFileResponse
 from app.schemas.render import RenderedFile, RenderedPart
+from app.schemas.subtitles import SubtitleWord
 from app.services.clips.clips import _find_clip
 from app.services.clips.renders import ClipNotApprovedError
 from app.services.clips.sentences import join_words
+from app.services.clips.subtitles import build_cues, write_webvtt
 from app.services.projects.projects import get_project
 from app.services.storage.object_storage import ObjectStorage
 from app.services.workflow.render_results import export_file_key
@@ -38,15 +42,15 @@ class ClipNotRenderedError(Exception):
     pass
 
 
-# Export an approved clip: its two MP4 files and its metadata.json, each with a signed link.
-# Source: MS2 FR15 (only approved clips are exported), FR16, FR19; MS3 §1.1.6 (signed, time-limited links).
+# Export an approved clip: its two MP4 files, its WebVTT subtitles and its metadata.json, each with a signed link.
+# Source: MS2 FR15 (only approved clips are exported), FR16, FR19; MS3 §1.1.6 (signed, time-limited links), §1.3.4.
 def read_clip_export(
     db: Session, object_storage: ObjectStorage, project_id: str, clip_id: str
 ) -> ClipExportResponse:
     """Raises ClipNotApprovedError for a clip that is not approved and ClipNotRenderedError before its render finishes.
 
-    The metadata is written again on every call, next to the MP4 files: it always holds the transcript as it is now,
-    and it is removed with the files when the render is replaced or discarded.
+    The subtitles and the metadata are written again on every call, next to the MP4 files: they always hold the
+    transcript as it is now, and they are removed with the files when the render is replaced or discarded.
     """
     project = get_project(db, project_id)
     clip = _find_clip(db, project, clip_id)
@@ -57,11 +61,17 @@ def read_clip_export(
         raise ClipNotRenderedError(ERROR_CLIP_NOT_RENDERED.format(clip_id=clip_id))
 
     intervals = [SourceInterval.model_validate(interval) for interval in clip.intervals]
+    parts = [RenderedPart.model_validate(part) for part in render.parts]
     videos = [RenderedFile.model_validate(file) for file in render.files]
-    language = db.get(Transcript, clip.transcript_id).language
-    metadata = build_export_metadata(project, clip, render, language, _interval_texts(db, clip, intervals))
+    words = _interval_words(db, clip, intervals)
+    texts = [join_words(word.text for word in interval_words) for interval_words in words]
+    subtitles_key = export_file_key(render.files, EXPORT_SUBTITLES_FILE)
     metadata_key = export_file_key(render.files, EXPORT_METADATA_FILE)
+    language = db.get(Transcript, clip.transcript_id).language
+    metadata = build_export_metadata(project, clip, render, language, texts, _download_name(clip, subtitles_key))
+    subtitles_bytes = write_webvtt(build_cues(parts, words)).encode(EXPORT_TEXT_ENCODING)
     metadata_bytes = metadata.model_dump_json(indent=EXPORT_METADATA_INDENT).encode(EXPORT_TEXT_ENCODING)
+    object_storage.put_stream(str(project.id), subtitles_key, io.BytesIO(subtitles_bytes))
     object_storage.put_stream(str(project.id), metadata_key, io.BytesIO(metadata_bytes))
 
     expires = get_settings().s3_signed_url_ttl_seconds
@@ -70,6 +80,8 @@ def read_clip_export(
               expires, video.aspect_ratio)
         for video in videos
     ] + [
+        _file(object_storage, clip, ExportFileKindEnum.SUBTITLES, subtitles_key, EXPORT_SUBTITLES_CONTENT_TYPE,
+              len(subtitles_bytes), expires),
         _file(object_storage, clip, ExportFileKindEnum.METADATA, metadata_key, EXPORT_METADATA_CONTENT_TYPE,
               len(metadata_bytes), expires),
     ]
@@ -86,7 +98,7 @@ def read_clip_export(
 # Describe an exported clip: where each part comes from in the original, and what the AI wrote.
 # Source: MS2 FR11 (exact source intervals), FR16 (machine-readable AI marking), FR19; MS3 §1.3.1, §1.4.1.
 def build_export_metadata(
-    project: Project, clip: Clip, render: ClipRender, language: str, texts: Sequence[str]
+    project: Project, clip: Clip, render: ClipRender, language: str, texts: Sequence[str], subtitles_file: str
 ) -> ClipExportMetadata:
     """`texts[i]` is what is said in the clip's interval i; render must be the clip's finished render."""
     intervals = [SourceInterval.model_validate(interval) for interval in clip.intervals]
@@ -129,6 +141,7 @@ def build_export_metadata(
             )
             for video in videos
         ],
+        subtitles_file=subtitles_file,
     )
 
 
@@ -142,15 +155,20 @@ def _interval(interval: SourceInterval, part: RenderedPart, text: str) -> Export
     )
 
 
-def _interval_texts(db: Session, clip: Clip, intervals: List[SourceInterval]) -> List[str]:
-    """What is said in each interval, with the text the transcript has now."""
-    query = select(TranscriptWord.position, TranscriptWord.text).where(
+def _interval_words(db: Session, clip: Clip, intervals: List[SourceInterval]) -> List[List[SubtitleWord]]:
+    """The words of each interval, by position, with the text the transcript has now."""
+    query = select(TranscriptWord).where(
         TranscriptWord.transcript_id == clip.transcript_id,
         or_(*(TranscriptWord.position.between(interval.first_word, interval.last_word) for interval in intervals)),
     )
-    texts = {position: text for position, text in db.execute(query)}
+    words = {
+        word.position: SubtitleWord(
+            text=word.text, start=word.start_seconds, end=word.end_seconds, speaker=word.speaker
+        )
+        for word in db.scalars(query)
+    }
     return [
-        join_words(texts[position] for position in range(interval.first_word, interval.last_word + 1))
+        [words[position] for position in range(interval.first_word, interval.last_word + 1)]
         for interval in intervals
     ]
 
@@ -179,5 +197,5 @@ def _file(
 
 
 def _download_name(clip: Clip, key: str) -> str:
-    """clip-3-portrait.mp4, clip-3-metadata.json: the clip's number, then the stored file's name."""
+    """clip-3-portrait.mp4, clip-3-subtitles.vtt: the clip's number, then the stored file's name."""
     return RENDER_DOWNLOAD_NAME.format(number=clip.position + 1, file=PurePosixPath(key).name)
