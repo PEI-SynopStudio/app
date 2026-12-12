@@ -44,6 +44,8 @@ DEFAULT_WHISPER_DEVICE = "cpu"
 DEFAULT_WHISPER_COMPUTE_TYPE = "int8"
 DEFAULT_SPEECH_CPU_THREADS = 4
 DEFAULT_SPEECH_MODELS_DIR = "/data/models"
+# Words the speech model was less sure of than this are underlined in the transcript panel (FR13).
+DEFAULT_LOW_CONFIDENCE_THRESHOLD = 0.5
 DEFAULT_LANGUAGE = "pt"
 DEFAULT_DATABASE_URL = "postgresql+psycopg2://pei:pei@postgres:5432/pei"
 DEFAULT_DATABASE_ECHO = "false"
@@ -1596,6 +1598,7 @@ class Settings:
     whisper_compute_type: str
     speech_cpu_threads: int
     speech_models_dir: Path
+    low_confidence_threshold: float
     diarization_enabled: bool
     diarization_model: str
     default_language: str
@@ -1673,6 +1676,9 @@ def get_settings() -> Settings:
         whisper_compute_type=os.environ.get("WHISPER_COMPUTE_TYPE", DEFAULT_WHISPER_COMPUTE_TYPE),
         speech_cpu_threads=int(os.environ.get("SPEECH_CPU_THREADS", DEFAULT_SPEECH_CPU_THREADS)),
         speech_models_dir=Path(os.environ.get("SPEECH_MODELS_DIR", DEFAULT_SPEECH_MODELS_DIR)),
+        low_confidence_threshold=float(
+            os.environ.get("LOW_CONFIDENCE_THRESHOLD", DEFAULT_LOW_CONFIDENCE_THRESHOLD)
+        ),
         diarization_enabled=os.environ.get("DIARIZATION_ENABLED", DEFAULT_DIARIZATION_ENABLED).lower() == ENV_TRUE_VALUE,
         diarization_model=os.environ.get("DIARIZATION_MODEL", DEFAULT_DIARIZATION_MODEL),
         default_language=os.environ.get("DEFAULT_LANGUAGE", DEFAULT_LANGUAGE),

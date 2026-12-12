@@ -211,6 +211,7 @@ function ProjectView({ project, overview, onReload }: ProjectViewProps) {
         </h2>
         <ProjectVideoPanel
           projectId={project.id}
+          projectStatus={project.status}
           job={overview?.job ?? null}
           metadata={overview?.metadata ?? null}
           onReload={onReload}

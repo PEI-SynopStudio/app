@@ -4,6 +4,7 @@ import { useProjectIngestion } from "../hooks/useProjectIngestion";
 import { forgetPendingUpload, isSameFile, readPendingUpload, type PendingUpload } from "../lib/chunkedUpload";
 import { newestJob, type Job, type JobStatus, type TechnicalMetadata } from "../lib/ingestion";
 import { jobErrorMessage } from "../lib/ingestionErrors";
+import type { ProjectStatus } from "../lib/projects";
 import {
   cancelIngestion,
   ingestionSourceOf,
@@ -17,7 +18,7 @@ import { IconUpload } from "./Icons";
 import { IngestionProgress } from "./IngestionProgress";
 import { StatusPanel } from "./StatusPanel";
 import { UploadProgress } from "./UploadProgress";
-import { VideoPlayer } from "./VideoPlayer";
+import { ProjectMedia } from "./ProjectMedia";
 import { VideoRangeField } from "./VideoRangeField";
 import { VideoSourceField, type VideoSource } from "./VideoSourceField";
 
@@ -53,6 +54,8 @@ type View =
 
 interface ProjectVideoPanelProps {
   projectId: string;
+  /** Says whether the transcription failed, when the page opens after it did. */
+  projectStatus: ProjectStatus;
   /** The project's ingestion job as read from the server, or null when it has none. */
   job: Job | null;
   metadata: TechnicalMetadata | null;
@@ -61,7 +64,7 @@ interface ProjectVideoPanelProps {
 }
 
 /** The project's video: importing it (upload or link), its progress, and the player once it is ready (FR02, T4.5). */
-export function ProjectVideoPanel({ projectId, job: loadedJob, metadata, onReload }: ProjectVideoPanelProps) {
+export function ProjectVideoPanel({ projectId, projectStatus, job: loadedJob, metadata, onReload }: ProjectVideoPanelProps) {
   const task = useProjectIngestion(projectId);
   // Read once; updated by hand when this panel discards or cancels it (the upload clears it when it completes).
   const [pending, setPending] = useState(() => readPendingUpload(projectId));
@@ -136,10 +139,11 @@ export function ProjectVideoPanel({ projectId, job: loadedJob, metadata, onReloa
       break;
     case "ready":
       content = (
-        <>
-          <VideoPlayer projectId={projectId} />
-          {view.metadata && <p className="field__hint">{describeVideo(view.metadata)}</p>}
-        </>
+        <ProjectMedia
+          projectId={projectId}
+          projectStatus={projectStatus}
+          details={view.metadata && describeVideo(view.metadata)}
+        />
       );
       break;
     case "failed":
@@ -163,7 +167,8 @@ export function ProjectVideoPanel({ projectId, job: loadedJob, metadata, onReloa
       break;
   }
 
-  return <div className="project-video">{content}</div>;
+  // With the transcript beside the player the section takes the page's width.
+  return <div className={view.kind === "ready" ? "project-video project-video--wide" : "project-video"}>{content}</div>;
 }
 
 function viewOf(
