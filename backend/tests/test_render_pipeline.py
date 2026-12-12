@@ -1,20 +1,27 @@
 import threading
 import uuid
 
+import av
+import numpy as np
 import pytest
 
 from app.core.config import (
     ERROR_CLIP_RENDER_INTERNAL,
     ERROR_STORAGE_UNAVAILABLE,
+    SUBTITLE_FONT_DIR,
+    SUBTITLE_FONT_FILE,
     AspectRatioEnum,
+    CaptionStyle,
     JobErrorCodeEnum,
     JobStatusEnum,
     JobStepProcessingEnum,
 )
 from app.schemas.clips import SourceInterval
 from app.schemas.job import ClipRenderParams, JobRequestMessage
-from app.schemas.render import ClipRenderOutput, RenderPart
+from app.schemas.render import ClipRenderOutput, RenderPart, RenderSubtitles
+from app.schemas.subtitles import SubtitleCue
 from app.services.storage.local import LocalStorage
+from app.services.video.captions import draw_cue
 from app.services.workflow import render_pipeline
 from app.services.workflow.render_pipeline import run_clip_render
 from in_memory_object_storage import InMemoryObjectStorage, UnavailableObjectStorage
@@ -50,7 +57,7 @@ def object_storage(project_id, tmp_path):
     return storage
 
 
-def request(project_id, parts=PARTS, source_key=SOURCE_KEY):
+def request(project_id, parts=PARTS, source_key=SOURCE_KEY, subtitles=None):
     intervals = [
         SourceInterval(first_sentence=0, last_sentence=0, first_word=0, last_word=0, start=start, end=end)
         for start, end in parts
@@ -62,6 +69,7 @@ def request(project_id, parts=PARTS, source_key=SOURCE_KEY):
             clip_id=uuid.uuid4(),
             intervals=intervals,
             parts=[RenderPart(start=start, end=end) for start, end in parts],
+            subtitles=subtitles,
         ),
         source_key=source_key,
         time_offset_seconds=OFFSET,
