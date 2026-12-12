@@ -1454,6 +1454,8 @@ WEBVTT_LINE_SEPARATOR = "\n"
 WEBVTT_BLOCK_SEPARATOR = "\n\n"
 WEBVTT_LINE_MAX_CHARACTERS = 42
 WEBVTT_CUE_MAX_LINES = 2
+# Shorter than two full lines, so a cue can be read before the next one.
+WEBVTT_CUE_MAX_CHARACTERS = 70
 WEBVTT_CUE_MAX_SECONDS = 6.0
 WEBVTT_CUE_MAX_PAUSE_SECONDS = 1.0
 # A word without duration still shows for this long.
