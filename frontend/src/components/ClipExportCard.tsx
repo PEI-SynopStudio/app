@@ -47,6 +47,7 @@ interface ClipExportCardProps {
 export function ClipExportCard({
   clip,
   number,
+  language,
   ready,
   render,
   download,

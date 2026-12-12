@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { isJobActive } from "../lib/clips";
-import type { RenderedFile, SubtitlesTrack } from "../lib/renders"
+import type { RenderedFile, SubtitlesTrack } from "../lib/renders";
 import { renderJobErrorMessage } from "../lib/renderErrors";
 import type { ClipRenderState } from "../hooks/useClipRenders";
 import { formatBytes } from "../lib/utils";
