@@ -7,7 +7,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.config import SEGMENT_MIN_WORDS, TRANSCRIPT_WORD_MAX_LENGTH, TRANSCRIPT_WORD_PATTERN, DiarizationStatusEnum
 from app.schemas.clips import Position, Sentence, _StrictModel
 from app.schemas.project import SpeakerName
-from app.schemas.transcript import Count, SpeakerLabel, TranscriptMetadata, TranscriptSegment, TranscriptWord
+from app.schemas.transcript import (
+    Confidence,
+    Count,
+    SpeakerLabel,
+    TranscriptMetadata,
+    TranscriptSegment,
+    TranscriptWord,
+)
 
 
 class TranscriptWordResponse(TranscriptWord):
@@ -35,6 +42,8 @@ class TranscriptResponse(TranscriptMetadata):
 
     diarization_status: DiarizationStatusEnum
     speaker_count: Count
+    # Words with a lower confidence are shown for checking (FR13); LOW_CONFIDENCE_THRESHOLD in the configuration.
+    low_confidence_threshold: Confidence
     speakers: list[TranscriptSpeakerResponse]
     segments: list[TranscriptSegmentResponse]
     sentences: list[Sentence]

@@ -1,0 +1,159 @@
+/* =========================================================
+   Video transcript, word by word (project page, T4.10)
+   ========================================================= */
+
+.transcript-panel {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.transcript-panel__head {
+  display: grid;
+  gap: 4px;
+}
+
+.transcript-panel__title {
+  font-size: 1.125rem;
+  letter-spacing: -0.02em;
+}
+
+.transcript-panel__hint {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+/* position: relative so each word's offsetTop is measured from the list (auto-scroll) */
+.transcript-panel__list {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  max-height: 480px;
+  margin: 0 -8px;
+  padding: 4px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.transcript-panel__turn {
+  display: grid;
+  gap: 6px;
+}
+
+.transcript-panel__stamp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.transcript-panel__time {
+  padding: 2px 6px;
+  margin: -2px -6px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--dur-quick) var(--ease-out);
+}
+
+.transcript-panel__time:hover {
+  background: var(--fill-strong);
+}
+
+.transcript-panel__speaker {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.transcript-panel__text {
+  font-size: 0.9375rem;
+  line-height: 1.75;
+}
+
+.transcript-panel__word {
+  padding: 1px 2px;
+  margin: 0 -2px;
+  border-radius: 4px;
+  text-align: inherit;
+  transition:
+    background-color var(--dur-quick) var(--ease-out),
+    box-shadow var(--dur-quick) var(--ease-out);
+}
+
+.transcript-panel__word:hover {
+  background: var(--fill-strong);
+}
+
+/* Orange text fails contrast on white, so the word being said gets a soft orange fill with an orange ring */
+.transcript-panel__word.is-active {
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--c-accent);
+}
+
+/* A dotted underline, not only a colour, so it also shows for colour-blind users (FR13) */
+.transcript-panel__word.is-unsure,
+.transcript-panel__legend::first-line {
+  text-decoration: underline dotted var(--c-accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.transcript-panel__note {
+  font-size: 0.75rem;
+  color: var(--subtle);
+}
+
+.transcript-panel__speakers {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.transcript-panel__speakers-title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.transcript-panel__speakers ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.transcript-panel__speaker-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The word editor sits in the line of text, as wide as the word */
+.inline-editor {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+.inline-editor__input {
+  width: auto;
+  height: 32px;
+  padding: 0 8px;
+}
+
+.inline-editor__error {
+  flex-basis: 100%;
+}
+
+@media (max-width: 520px) {
+  .transcript-panel {
+    padding: 16px;
+  }
+}

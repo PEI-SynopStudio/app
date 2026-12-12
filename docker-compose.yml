@@ -78,6 +78,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
       SMTP_FROM: ${SMTP_FROM:-SynopStudio <no-reply@localhost>}
+      LOW_CONFIDENCE_THRESHOLD: ${LOW_CONFIDENCE_THRESHOLD:-0.5}
     labels:
       - traefik.enable=true
       # /api and /api/... only: a bare prefix would also match /apiary.
