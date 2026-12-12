@@ -11,6 +11,7 @@ av>=19.0
 aio-pika>=10.2
 boto3>=1.43
 numpy>=2.0
+pillow>=11.0
 torch>=2.6
 transformers>=5.0
 faster-whisper>=1.2
