@@ -20,7 +20,7 @@ const MESSAGES = {
   proposals: "Clip proposals",
   title: "Export",
   subtitle:
-    "Download each approved clip in 16:9 and 9:16, with its subtitles (WebVTT) and its metadata.json, which says where each part comes from in the original and what the AI wrote. Download links are temporary and renewed while this page is open.",
+    "Download each approved clip in 16:9 and 9:16 with its metadata.json, which says where each part comes from in the original and what the AI wrote. Download links are temporary and renewed while this page is open.",
   empty: "No approved clips yet. Only clips you approve can be exported.",
   review: "Review the clips",
   listLabel: "Approved clips",

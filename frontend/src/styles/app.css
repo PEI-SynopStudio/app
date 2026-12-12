@@ -2336,3 +2336,59 @@
     position: static;
   }
 }
+
+
+/* ---------- Export (FR19, T4.24) ---------- */
+/* Shown before any download: political advertising and electoral periods (MS3 §1.3.3). */
+.export-notice {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 24px;
+  padding: 16px 18px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--c-accent);
+  border-radius: var(--radius);
+  background: var(--fill);
+}
+
+.export-notice__title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.export-notice__small {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.export-list {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.export-card__files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.export-card__files li {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.export-card__file-meta {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--subtle);
+  word-break: break-all;
+}
