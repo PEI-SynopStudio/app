@@ -29,6 +29,7 @@ from app.schemas.job import JobRequestMessage, JobUpdateEventSchema
 from app.schemas.render import ClipRenderOutput, RenderedFile, RenderedPart, RenderPart
 from app.services.storage.local import LocalStorage
 from app.services.storage.object_storage import ObjectStorage, ObjectStorageError
+from app.services.video.burn import SubtitleBurner
 from app.services.video.ingestion import ProgressCallback
 from app.services.video.render import RenderResult, RenderTarget, render_clip
 from app.services.workflow.ingestion_pipeline import EventEmitter, _throttled
@@ -96,7 +97,10 @@ def run_clip_render(
         object_storage.get_file(project_id, request.source_key, source_path)
 
         report = advance(JobStepProcessingEnum.RENDERING_CLIP)
-        result = render_clip(source_path, _in_source(params.parts, request.time_offset_seconds), targets, report)
+        burner = SubtitleBurner(params.subtitles.cues, params.subtitles.style) if params.subtitles else None
+        result = render_clip(
+            source_path, _in_source(params.parts, request.time_offset_seconds), targets, report, burner
+        )
 
         report = advance(JobStepProcessingEnum.PERSISTING_RESULTS)
         output = _store(object_storage, request, targets, result, stored, report)
@@ -165,6 +169,7 @@ def _store(
             frame_rate=result.frame_rate,
             duration_seconds=round(result.duration_seconds, TRANSCRIPT_TIME_DECIMALS),
             size_bytes=target.path.stat().st_size,
+            subtitles_style=params.subtitles.style if params.subtitles else None,
         ))
         report(PROGRESS_MAX * sent / len(targets))
     parts = [
