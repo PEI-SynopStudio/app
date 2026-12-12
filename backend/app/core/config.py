@@ -1408,6 +1408,7 @@ ERROR_INGESTION_DURING_RENDER = (
 )
 AUDIT_DETAIL_INTERVALS = "intervals"
 AUDIT_DETAIL_PARTS = "parts"
+AUDIT_DETAIL_SUBTITLES_STYLE = "subtitles_style"
 AUDIT_DETAIL_KEYS = "keys"
 # Field of a stored RenderedFile that holds its object storage key.
 RENDER_FILE_KEY_FIELD = "key"

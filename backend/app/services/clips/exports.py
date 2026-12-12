@@ -1,8 +1,7 @@
 import io
 from pathlib import PurePosixPath
-from typing import List, Optional, Sequence
+from typing import Optional, Sequence
 
-from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import (
@@ -23,16 +22,15 @@ from app.core.config import (
     ExportFileKindEnum,
     get_settings,
 )
-from app.database.models import Clip, ClipRender, Project, Transcript, TranscriptWord
+from app.database.models import Clip, ClipRender, Project, Transcript
 from app.schemas.clips import SourceInterval
 from app.schemas.export import ClipExportMetadata, ExportAIMarking, ExportInterval, ExportSource, ExportVideo
 from app.schemas.export_api import ClipExportResponse, ExportFileResponse
 from app.schemas.render import RenderedFile, RenderedPart
-from app.schemas.subtitles import SubtitleWord
 from app.services.clips.clips import _find_clip
 from app.services.clips.renders import ClipNotApprovedError
 from app.services.clips.sentences import join_words
-from app.services.clips.subtitles import build_cues, write_webvtt
+from app.services.clips.subtitles import build_cues, read_interval_words, write_webvtt
 from app.services.projects.projects import get_project
 from app.services.storage.object_storage import ObjectStorage
 from app.services.workflow.render_results import export_file_key
@@ -63,7 +61,7 @@ def read_clip_export(
     intervals = [SourceInterval.model_validate(interval) for interval in clip.intervals]
     parts = [RenderedPart.model_validate(part) for part in render.parts]
     videos = [RenderedFile.model_validate(file) for file in render.files]
-    words = _interval_words(db, clip, intervals)
+    words = read_interval_words(db, clip.transcript_id, intervals)
     texts = [join_words(word.text for word in interval_words) for interval_words in words]
     subtitles_key = export_file_key(render.files, EXPORT_SUBTITLES_FILE)
     metadata_key = export_file_key(render.files, EXPORT_METADATA_FILE)
@@ -153,24 +151,6 @@ def _interval(interval: SourceInterval, part: RenderedPart, text: str) -> Export
         video_start=round(interval.start + offset, TRANSCRIPT_TIME_DECIMALS),
         video_end=round(interval.end + offset, TRANSCRIPT_TIME_DECIMALS),
     )
-
-
-def _interval_words(db: Session, clip: Clip, intervals: List[SourceInterval]) -> List[List[SubtitleWord]]:
-    """The words of each interval, by position, with the text the transcript has now."""
-    query = select(TranscriptWord).where(
-        TranscriptWord.transcript_id == clip.transcript_id,
-        or_(*(TranscriptWord.position.between(interval.first_word, interval.last_word) for interval in intervals)),
-    )
-    words = {
-        word.position: SubtitleWord(
-            text=word.text, start=word.start_seconds, end=word.end_seconds, speaker=word.speaker
-        )
-        for word in db.scalars(query)
-    }
-    return [
-        [words[position] for position in range(interval.first_word, interval.last_word + 1)]
-        for interval in intervals
-    ]
 
 
 def _file(
