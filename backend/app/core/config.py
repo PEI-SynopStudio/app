@@ -1423,6 +1423,9 @@ CONTENT_DISPOSITION_ATTACHMENT = 'attachment; filename="{name}"'
 # --- Clip export (T4.24; FR15, FR16, FR19; MS3 §1.3.1, §1.3.4) ---
 EXPORTS_ROUTE_TAG = "exports"
 CLIP_EXPORT_ROUTE = "/{project_id}/clips/{clip_id}/export"
+# The clip's WebVTT for the app's player (T4.22); never cached, so a corrected word shows at the next read.
+CLIP_SUBTITLES_ROUTE = "/{project_id}/clips/{clip_id}/subtitles"
+CLIP_SUBTITLES_HEADERS = {"Cache-Control": "no-store"}
 ERROR_CLIP_EXPORT_NOT_APPROVED = "Clip {clip_id} is not approved; only approved clips are exported."
 ERROR_CLIP_NOT_RENDERED = "Clip {clip_id} has no video files yet; it can be exported once its render finishes."
 # The subtitles and the metadata are written next to the MP4 files, in the folder of their render job, so they go
