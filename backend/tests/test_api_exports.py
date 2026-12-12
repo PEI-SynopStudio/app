@@ -35,7 +35,7 @@ def test_a_rendered_approved_clip_is_exported(client, approved, db, dispatcher):
     body = response.json()
     assert response.status_code == 200
     assert [file["name"] for file in body["files"]] == [
-        "clip-1-landscape.mp4", "clip-1-portrait.mp4", "clip-1-metadata.json"
+        "clip-1-landscape.mp4", "clip-1-portrait.mp4", "clip-1-subtitles.vtt", "clip-1-metadata.json"
     ]
     assert all("key" not in file for file in body["files"])
     assert all(file["download_url"].endswith(f"&download={file['name']}") for file in body["files"])
