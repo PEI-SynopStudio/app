@@ -8,6 +8,7 @@ import { ProposalPlayer, type PlayRequest } from "../../components/ProposalPlaye
 import { StatusPanel } from "../../components/StatusPanel";
 import { usePageEnter } from "../../hooks/useMotion";
 import { useClipRenders } from "../../hooks/useClipRenders";
+import { clipSubtitlesTrack } from "../../lib/renders";
 import { useProjectJob } from "../../hooks/useProjectJob";
 import { ApiError, HTTP_STATUS } from "../../lib/api";
 import { clipJobErrorMessage, reviewErrorMessage } from "../../lib/clipErrors";
@@ -295,6 +296,7 @@ function ProposalsView({ project, list, onReload }: ProposalsViewProps) {
                               <ClipRenderPanel
                                 state={renders.renders[clip.id]}
                                 titleId={titleId}
+                                subtitles={clipSubtitlesTrack(project.id, clip.id, project.language)}
                                 onRender={() => renders.start(clip.id)}
                                 onReload={() => renders.refresh(clip.id)}
                               />

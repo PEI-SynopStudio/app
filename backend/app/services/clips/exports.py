@@ -1,8 +1,7 @@
 import io
 from pathlib import PurePosixPath
-from typing import List, Optional, Sequence
+from typing import Optional, Sequence, Tuple
 
-from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import (
@@ -23,16 +22,15 @@ from app.core.config import (
     ExportFileKindEnum,
     get_settings,
 )
-from app.database.models import Clip, ClipRender, Project, Transcript, TranscriptWord
+from app.database.models import Clip, ClipRender, Project, Transcript
 from app.schemas.clips import SourceInterval
 from app.schemas.export import ClipExportMetadata, ExportAIMarking, ExportInterval, ExportSource, ExportVideo
 from app.schemas.export_api import ClipExportResponse, ExportFileResponse
 from app.schemas.render import RenderedFile, RenderedPart
-from app.schemas.subtitles import SubtitleWord
 from app.services.clips.clips import _find_clip
 from app.services.clips.renders import ClipNotApprovedError
 from app.services.clips.sentences import join_words
-from app.services.clips.subtitles import build_cues, write_webvtt
+from app.services.clips.subtitles import build_cues, read_interval_words, write_webvtt
 from app.services.projects.projects import get_project
 from app.services.storage.object_storage import ObjectStorage
 from app.services.workflow.render_results import export_file_key
@@ -52,18 +50,11 @@ def read_clip_export(
     The subtitles and the metadata are written again on every call, next to the MP4 files: they always hold the
     transcript as it is now, and they are removed with the files when the render is replaced or discarded.
     """
-    project = get_project(db, project_id)
-    clip = _find_clip(db, project, clip_id)
-    if clip.status != ClipStatusEnum.APPROVED:
-        raise ClipNotApprovedError(ERROR_CLIP_EXPORT_NOT_APPROVED.format(clip_id=clip_id))
-    render = db.get(ClipRender, clip.id)
-    if render is None or not render.files or render.intervals != clip.intervals:
-        raise ClipNotRenderedError(ERROR_CLIP_NOT_RENDERED.format(clip_id=clip_id))
-
+    project, clip, render = _rendered_clip(db, project_id, clip_id)
     intervals = [SourceInterval.model_validate(interval) for interval in clip.intervals]
     parts = [RenderedPart.model_validate(part) for part in render.parts]
     videos = [RenderedFile.model_validate(file) for file in render.files]
-    words = _interval_words(db, clip, intervals)
+    words = read_interval_words(db, clip.transcript_id, intervals)
     texts = [join_words(word.text for word in interval_words) for interval_words in words]
     subtitles_key = export_file_key(render.files, EXPORT_SUBTITLES_FILE)
     metadata_key = export_file_key(render.files, EXPORT_METADATA_FILE)
@@ -93,6 +84,27 @@ def read_clip_export(
         rendered_at=render.rendered_at,
         expires_in_seconds=expires,
     )
+
+# The WebVTT of an approved, rendered clip for the app's player: the transcript as it is now, timed on the clip.
+# Source: MS2 FR15 (word for word), FR17; MS3 §1.3.4 (WebVTT); T4.22.
+def read_clip_subtitles(db: Session, project_id: str, clip_id: str) -> str:
+    """Raises ClipNotApprovedError and ClipNotRenderedError as read_clip_export does; nothing is stored."""
+    _, clip, render = _rendered_clip(db, project_id, clip_id)
+    intervals = [SourceInterval.model_validate(interval) for interval in clip.intervals]
+    parts = [RenderedPart.model_validate(part) for part in render.parts]
+    return write_webvtt(build_cues(parts, read_interval_words(db, clip.transcript_id, intervals)))
+
+
+def _rendered_clip(db: Session, project_id: str, clip_id: str) -> Tuple[Project, Clip, ClipRender]:
+    """An approved clip with a finished render of its current intervals."""
+    project = get_project(db, project_id)
+    clip = _find_clip(db, project, clip_id)
+    if clip.status != ClipStatusEnum.APPROVED:
+        raise ClipNotApprovedError(ERROR_CLIP_EXPORT_NOT_APPROVED.format(clip_id=clip_id))
+    render = db.get(ClipRender, clip.id)
+    if render is None or not render.files or render.intervals != clip.intervals:
+        raise ClipNotRenderedError(ERROR_CLIP_NOT_RENDERED.format(clip_id=clip_id))
+    return project, clip, render
 
 
 # Describe an exported clip: where each part comes from in the original, and what the AI wrote.
@@ -153,24 +165,6 @@ def _interval(interval: SourceInterval, part: RenderedPart, text: str) -> Export
         video_start=round(interval.start + offset, TRANSCRIPT_TIME_DECIMALS),
         video_end=round(interval.end + offset, TRANSCRIPT_TIME_DECIMALS),
     )
-
-
-def _interval_words(db: Session, clip: Clip, intervals: List[SourceInterval]) -> List[List[SubtitleWord]]:
-    """The words of each interval, by position, with the text the transcript has now."""
-    query = select(TranscriptWord).where(
-        TranscriptWord.transcript_id == clip.transcript_id,
-        or_(*(TranscriptWord.position.between(interval.first_word, interval.last_word) for interval in intervals)),
-    )
-    words = {
-        word.position: SubtitleWord(
-            text=word.text, start=word.start_seconds, end=word.end_seconds, speaker=word.speaker
-        )
-        for word in db.scalars(query)
-    }
-    return [
-        [words[position] for position in range(interval.first_word, interval.last_word + 1)]
-        for interval in intervals
-    ]
 
 
 def _file(

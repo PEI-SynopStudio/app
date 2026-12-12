@@ -1408,6 +1408,7 @@ ERROR_INGESTION_DURING_RENDER = (
 )
 AUDIT_DETAIL_INTERVALS = "intervals"
 AUDIT_DETAIL_PARTS = "parts"
+AUDIT_DETAIL_SUBTITLES_STYLE = "subtitles_style"
 AUDIT_DETAIL_KEYS = "keys"
 # Field of a stored RenderedFile that holds its object storage key.
 RENDER_FILE_KEY_FIELD = "key"
@@ -1422,6 +1423,9 @@ CONTENT_DISPOSITION_ATTACHMENT = 'attachment; filename="{name}"'
 # --- Clip export (T4.24; FR15, FR16, FR19; MS3 §1.3.1, §1.3.4) ---
 EXPORTS_ROUTE_TAG = "exports"
 CLIP_EXPORT_ROUTE = "/{project_id}/clips/{clip_id}/export"
+# The clip's WebVTT for the app's player (T4.22); never cached, so a corrected word shows at the next read.
+CLIP_SUBTITLES_ROUTE = "/{project_id}/clips/{clip_id}/subtitles"
+CLIP_SUBTITLES_HEADERS = {"Cache-Control": "no-store"}
 ERROR_CLIP_EXPORT_NOT_APPROVED = "Clip {clip_id} is not approved; only approved clips are exported."
 ERROR_CLIP_NOT_RENDERED = "Clip {clip_id} has no video files yet; it can be exported once its render finishes."
 # The subtitles and the metadata are written next to the MP4 files, in the folder of their render job, so they go
@@ -1464,6 +1468,72 @@ MILLISECONDS_PER_SECOND = 1000
 SECONDS_PER_MINUTE = 60
 SECONDS_PER_HOUR = 3600
 ERROR_SUBTITLE_PARTS_MISMATCH = "Subtitles need the words of every rendered part: {parts} parts, {intervals} intervals."
+
+
+# Burned-in subtitles: each cue is drawn once with Pillow in the project's caption style, then
+# blended into the frames. Only greys: where the subtitles cover the picture its chroma becomes neutral, so the cue
+# can be blended into the yuv420p frame without converting its colours.
+SUBTITLE_FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")  # fonts-dejavu-core, installed by backend/Dockerfile
+SUBTITLE_FONT_FILE = "DejaVuSans.ttf"
+SUBTITLE_BOLD_FONT_FILE = "DejaVuSans-Bold.ttf"
+SUBTITLE_FONT_CACHE_SIZE = 32
+# Font size: a share of the frame's height, but never more than a share of its width, so a full line fits in 9:16.
+SUBTITLE_FONT_HEIGHT_SHARE = 0.05
+SUBTITLE_FONT_WIDTH_SHARE = 0.034
+SUBTITLE_MIN_FONT_SIZE = 8
+SUBTITLE_SIDE_MARGIN_SHARE = 0.05  # of the frame's width, on each side
+SUBTITLE_BOTTOM_MARGIN_SHARE = 0.12  # of the frame's height, as in the caption previews of the frontend
+SUBTITLE_LINE_GAP_SHARE = 0.15  # of the font size
+SUBTITLE_BOX_PADDING_X_SHARE = 0.4  # of the font size
+SUBTITLE_BOX_PADDING_Y_SHARE = 0.1
+SUBTITLE_IMAGE_MODE = "RGBA"
+SUBTITLE_PREMULTIPLIED_MODE = "RGBa"
+SUBTITLE_TEXT_ANCHOR = "la"  # left, ascender
+SUBTITLE_TRANSPARENT = (0, 0, 0, 0)
+SUBTITLE_OPAQUE = 255
+GREY_WHITE = 255
+GREY_BLACK = 0
+GREY_INK = 17
+
+
+@dataclass(frozen=True)
+class SubtitleLook:
+    bold: bool
+    size_scale: float  # of the font size
+    text_grey: int
+    stroke_grey: int
+    stroke_share: float  # width of the outline, of the font size; 0 for none
+    box_grey: Optional[int]  # a box behind each line, or None
+    opacity: float
+
+
+# The four caption styles of the New Project form. The text is never changed (no capitals in "bold"): FR15.
+SUBTITLE_LOOKS = {
+    CaptionStyle.CLASSIC: SubtitleLook(
+        bold=False, size_scale=1.0, text_grey=GREY_WHITE, stroke_grey=GREY_BLACK, stroke_share=0.08, box_grey=None,
+        opacity=1.0,
+    ),
+    CaptionStyle.BOLD: SubtitleLook(
+        bold=True, size_scale=1.1, text_grey=GREY_WHITE, stroke_grey=GREY_BLACK, stroke_share=0.12, box_grey=None,
+        opacity=1.0,
+    ),
+    CaptionStyle.BOXED: SubtitleLook(
+        bold=False, size_scale=1.0, text_grey=GREY_INK, stroke_grey=GREY_INK, stroke_share=0.0, box_grey=GREY_WHITE,
+        opacity=1.0,
+    ),
+    CaptionStyle.MINIMAL: SubtitleLook(
+        bold=False, size_scale=0.85, text_grey=GREY_WHITE, stroke_grey=GREY_BLACK, stroke_share=0.04, box_grey=None,
+        opacity=0.9,
+    ),
+}
+
+
+# Blending into the encoder's yuv420p frames, limited range: luma goes from 16 (black) to 235 (white) and greys have
+# neutral chroma; one chroma sample covers 2 x 2 pixels.
+SUBTITLE_LUMA_BLACK = 16
+SUBTITLE_LUMA_RANGE = 219
+SUBTITLE_NEUTRAL_CHROMA = 128
+SUBTITLE_CHROMA_SUBSAMPLING = 2
 
 # --- Transcript corrections (T4.9; FR18) ---
 TRANSCRIPT_WORD_ROUTE = "/{project_id}/transcript/words/{position}"

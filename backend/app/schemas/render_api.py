@@ -6,7 +6,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel
 
-from app.core.config import AspectRatioEnum
+from app.core.config import AspectRatioEnum, CaptionStyle
 from app.schemas.job import JobStatusResponseSchema
 from app.schemas.render import RenderedPart
 from app.schemas.transcript import Count, Seconds
@@ -21,6 +21,7 @@ class RenderedFileResponse(BaseModel):
     frame_rate: float
     duration_seconds: Seconds
     size_bytes: Count
+    subtitles_style: Optional[CaptionStyle] = None  # burned into the file; the app player then adds no WebVTT
     url: str  # signed link to play the file
     download_url: str  # signed link that saves the file
 

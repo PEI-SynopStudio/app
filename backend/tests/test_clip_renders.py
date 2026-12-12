@@ -3,6 +3,7 @@ from sqlalchemy import select
 
 from app.core.config import (
     AuditAction,
+    CaptionStyle,
     ClipStatusEnum,
     JobErrorCodeEnum,
     JobStatusEnum,
@@ -12,7 +13,8 @@ from app.core.config import (
 from app.database.models import AuditLog, Clip, ClipRender, Job, MediaAsset, Project, Transcript
 from app.schemas.clip_api import ClipStatusUpdate
 from app.schemas.job import ClipRenderParams, IngestionParams, JobUpdateEventSchema
-from app.schemas.render import ClipRenderOutput, RenderedFile, RenderedPart, RenderPart
+from app.schemas.render import ClipRenderOutput, RenderedFile, RenderedPart, RenderPart, RenderSubtitles
+from app.schemas.subtitles import SubtitleCue
 from app.services.auth.auth import actor_hash
 from app.services.clips.clips import review_clip
 from app.services.clips.renders import ClipNotApprovedError, request_clip_render
@@ -95,6 +97,53 @@ def test_an_approved_clip_is_queued_for_render_with_its_padded_parts(db, approve
     [entry] = audits(db, AuditAction.CLIP_RENDER_REQUESTED)
     assert entry.details["parts"] == [{"start": 0.9, "end": 2.75}]
     assert (entry.details["job_id"], entry.actor_hash) == (str(job.id), actor_hash(user.id))
+
+def test_the_job_has_the_subtitles_of_the_projects_caption_style(db, approved, dispatcher):
+    clip, object_storage = approved
+    db.get(Project, clip.project_id).caption_style = CaptionStyle.BOXED
+    db.commit()
+
+    request(db, clip, object_storage, dispatcher)
+
+    assert dispatcher.requests[0].parameters.subtitles == RenderSubtitles(
+        style=CaptionStyle.BOXED,
+        cues=[
+            SubtitleCue(start=0.1, end=0.75, lines=["Bom dia."]),
+            SubtitleCue(start=1.1, end=1.75, lines=["Em 2024."]),
+        ],
+    )
+    [entry] = audits(db, AuditAction.CLIP_RENDER_REQUESTED)
+    assert entry.details["subtitles_style"] == "boxed"
+
+
+def test_the_subtitles_of_a_later_part_start_where_the_earlier_parts_end(db, approved, dispatcher):
+    clip, object_storage = approved
+    clip.intervals = [
+        {"first_sentence": 0, "last_sentence": 0, "first_word": 0, "last_word": 1, "start": 1.0, "end": 1.65},
+        {"first_sentence": 1, "last_sentence": 1, "first_word": 2, "last_word": 3, "start": 2.0, "end": 2.65},
+    ]
+    db.commit()
+
+    request(db, clip, object_storage, dispatcher)
+
+    parameters = dispatcher.requests[0].parameters
+    assert parameters.parts == [RenderPart(start=0.9, end=1.75), RenderPart(start=1.9, end=2.75)]
+    assert parameters.subtitles.cues == [
+        SubtitleCue(start=0.1, end=0.75, lines=["Bom dia."]),
+        SubtitleCue(start=0.95, end=1.6, lines=["Em 2024."]),
+    ]
+
+
+def test_a_project_without_subtitles_renders_none(db, approved, dispatcher):
+    clip, object_storage = approved
+    db.get(Project, clip.project_id).caption_style = None
+    db.commit()
+
+    request(db, clip, object_storage, dispatcher)
+
+    assert dispatcher.requests[0].parameters.subtitles is None
+    [entry] = audits(db, AuditAction.CLIP_RENDER_REQUESTED)
+    assert entry.details["subtitles_style"] is None
 
 
 def test_padding_takes_at_most_half_of_the_pause_to_a_word_left_out(db, approved, dispatcher):

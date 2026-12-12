@@ -1,5 +1,9 @@
 import html
+import uuid
 from typing import List, Sequence
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
 
 from app.core.config import (
     ERROR_SUBTITLE_PARTS_MISMATCH,
@@ -21,9 +25,33 @@ from app.core.config import (
     WEBVTT_LINE_SEPARATOR,
     WEBVTT_TIMESTAMP,
 )
+from app.database.models import TranscriptWord
+from app.schemas.clips import SourceInterval
 from app.schemas.render import RenderedPart
 from app.schemas.subtitles import SubtitleCue, SubtitleWord
 from app.services.clips.sentences import attaches_to_previous, join_words
+
+
+# Read the words of a clip's intervals as the transcript has them now, corrections included.
+# Source: MS2 FR15 (subtitles match speech verbatim), FR11 (the clip's exact intervals); T4.22.
+def read_interval_words(
+    db: Session, transcript_id: uuid.UUID, intervals: Sequence[SourceInterval]
+) -> List[List[SubtitleWord]]:
+    """`result[i]` are the words of interval i, by position, ready for build_cues."""
+    query = select(TranscriptWord).where(
+        TranscriptWord.transcript_id == transcript_id,
+        or_(*(TranscriptWord.position.between(interval.first_word, interval.last_word) for interval in intervals)),
+    )
+    words = {
+        word.position: SubtitleWord(
+            text=word.text, start=word.start_seconds, end=word.end_seconds, speaker=word.speaker
+        )
+        for word in db.scalars(query)
+    }
+    return [
+        [words[position] for position in range(interval.first_word, interval.last_word + 1)]
+        for interval in intervals
+    ]
 
 
 # Turn the words of a rendered clip into subtitle cues timed on the clip itself, word for word.

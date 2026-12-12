@@ -1,3 +1,4 @@
+from itertools import accumulate
 from pathlib import PurePosixPath
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -9,6 +10,7 @@ from app.core.config import (
     AUDIT_DETAIL_INTERVALS,
     AUDIT_DETAIL_JOB_ID,
     AUDIT_DETAIL_PARTS,
+    AUDIT_DETAIL_SUBTITLES_STYLE,
     ERROR_CLIP_NOT_APPROVED,
     ERROR_CLIP_RENDER_ALREADY_RUNNING,
     ERROR_MEDIA_NOT_READY,
@@ -27,13 +29,14 @@ from app.core.config import (
     MediaAssetStatus,
     get_settings,
 )
-from app.database.models import Clip, ClipRender, Job, MediaAsset, Transcript, TranscriptWord, User
+from app.database.models import Clip, ClipRender, Job, MediaAsset, Project, Transcript, TranscriptWord, User
 from app.schemas.clips import SourceInterval
 from app.schemas.job import ClipRenderParams, JobRequestMessage, JobStatusResponseSchema
-from app.schemas.render import RenderPart
+from app.schemas.render import RenderedPart, RenderPart, RenderSubtitles
 from app.schemas.render_api import ClipRenderResponse, RenderedFileResponse
 from app.services.audit.audit import record_audit
 from app.services.clips.clips import _find_clip
+from app.services.clips.subtitles import build_cues, read_interval_words
 from app.services.projects.projects import get_project, require_ingestion_allowed
 from app.services.storage.object_storage import ObjectStorage
 from app.services.video.playback import MediaNotReadyError
@@ -76,7 +79,10 @@ def request_clip_render(
         raise MediaNotReadyError(ERROR_MEDIA_NOT_READY.format(project_id=project_id))
 
     intervals = [SourceInterval.model_validate(interval) for interval in clip.intervals]
-    params = ClipRenderParams(clip_id=clip.id, intervals=intervals, parts=_padded_parts(db, transcript, asset, intervals))
+    parts = _padded_parts(db, transcript, asset, intervals)
+    params = ClipRenderParams(
+        clip_id=clip.id, intervals=intervals, parts=parts, subtitles=_subtitles(db, project, clip, intervals, parts)
+    )
     stored_intervals = [interval.model_dump(mode=JSON_DUMP_MODE) for interval in intervals]
     if render is None:
         render = ClipRender(clip_id=clip.id, project_id=project.id, intervals=stored_intervals)
@@ -100,6 +106,7 @@ def request_clip_render(
         {
             AUDIT_DETAIL_CLIP_ID: str(clip.id),
             AUDIT_DETAIL_JOB_ID: str(job.id),
+            AUDIT_DETAIL_SUBTITLES_STYLE: params.subtitles.style.value if params.subtitles else None,
             **params.model_dump(mode=JSON_DUMP_MODE, include={AUDIT_DETAIL_INTERVALS, AUDIT_DETAIL_PARTS}),
         },
         actor=actor,
@@ -145,6 +152,25 @@ def _padded_parts(
 
 def _padding(room: float) -> float:
     return max(RENDER_MIN_PADDING_SECONDS, min(RENDER_PADDING_SECONDS, room))
+
+
+def _subtitles(
+    db: Session, project: Project, clip: Clip, intervals: List[SourceInterval], parts: List[RenderPart]
+) -> Optional[RenderSubtitles]:
+    """The cues to burn in the project's caption style, or None for a project without subtitles.
+
+    The render plays the parts one after the other, so each starts in the clip where the ones before it end; the
+    render's own starts differ from these by at most an audio sample per part.
+    """
+    if project.caption_style is None:
+        return None
+    starts = accumulate((part.end - part.start for part in parts[:-1]), initial=0.0)
+    planned = [
+        RenderedPart(start=part.start, end=part.end, output_start=round(start, TRANSCRIPT_TIME_DECIMALS))
+        for part, start in zip(parts, starts)
+    ]
+    words = read_interval_words(db, clip.transcript_id, intervals)
+    return RenderSubtitles(style=project.caption_style, cues=build_cues(planned, words))
 
 
 def _neighbour_words(

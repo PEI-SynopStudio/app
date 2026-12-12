@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { isJobActive } from "../lib/clips";
-import type { RenderedFile } from "../lib/renders";
+import type { RenderedFile, SubtitlesTrack } from "../lib/renders";
 import { renderJobErrorMessage } from "../lib/renderErrors";
 import type { ClipRenderState } from "../hooks/useClipRenders";
 import { formatBytes } from "../lib/utils";
@@ -22,6 +22,7 @@ const MESSAGES = {
   tryAgain: "Try again",
   download: "Download",
   playLabel: "Play the {format} file",
+  subtitles: "Subtitles",
 } as const;
 
 // Job progress goes from 0 to 100 (PROGRESS_MIN, PROGRESS_MAX in backend/app/core/config.py).
@@ -33,6 +34,8 @@ interface ClipRenderPanelProps {
   state: ClipRenderState | undefined;
   /** The clip's title element, which names the files for screen readers. */
   titleId: string;
+  /** Shown over the files without burned-in subtitles. */
+  subtitles: SubtitlesTrack;
   /** Asks the server to make the files again. */
   onRender: () => void;
   /** Reads the render again: new links, or a read that failed. */
@@ -42,9 +45,9 @@ interface ClipRenderPanelProps {
 /**
  * The video files of an approved clip (FR17): their progress while the server makes them, then a player and a
  * download for each format (16:9 and 9:16), or what went wrong. The links are signed and expire; a video that
- * stops loading asks for new ones once.
+ * stops loading asks for new ones once. A file without burned-in subtitles plays with the clip's WebVTT.
  */
-export function ClipRenderPanel({ state, titleId, onRender, onReload }: ClipRenderPanelProps) {
+export function ClipRenderPanel({ state, titleId, subtitles, onRender, onReload }: ClipRenderPanelProps) {
   const job = state?.job ?? null;
 
   let body;
@@ -66,7 +69,7 @@ export function ClipRenderPanel({ state, titleId, onRender, onReload }: ClipRend
       </StatusPanel>
     );
   } else if (state.files.length > 0) {
-    body = <RenderedFiles files={state.files} titleId={titleId} onExpired={onReload} />;
+    body = <RenderedFiles files={state.files} titleId={titleId} subtitles={subtitles} onExpired={onReload} />;
   } else {
     body = (
       <StatusPanel title={MESSAGES.missingTitle} actions={<RetryButton label={MESSAGES.make} onClick={onRender} />}>
@@ -130,10 +133,11 @@ function RenderProgress({ percent, step }: { percent: number; step: string | nul
 interface RenderedFilesProps {
   files: RenderedFile[];
   titleId: string;
+  subtitles: SubtitlesTrack;
   onExpired: () => void;
 }
 
-function RenderedFiles({ files, titleId, onExpired }: RenderedFilesProps) {
+function RenderedFiles({ files, titleId, subtitles, onExpired }: RenderedFilesProps) {
   // Links already found broken: new links are asked for once per link, so a broken file doesn't loop.
   const failed = useRef(new Set<string>());
 
@@ -155,7 +159,17 @@ function RenderedFiles({ files, titleId, onExpired }: RenderedFilesProps) {
               aria-label={MESSAGES.playLabel.replace("{format}", file.aspect_ratio)}
               aria-describedby={titleId}
               onError={() => expired(file.url)}
-            />
+            >
+              {file.subtitles_style === null && (
+                <track
+                  kind="subtitles"
+                  src={subtitles.url}
+                  srcLang={subtitles.language}
+                  label={MESSAGES.subtitles}
+                  default
+                />
+              )}
+            </video>
             <figcaption>
               {file.aspect_ratio} · {file.width}×{file.height} · {formatBytes(file.size_bytes)}
             </figcaption>
