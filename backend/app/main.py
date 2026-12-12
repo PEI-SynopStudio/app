@@ -9,6 +9,7 @@ from app.api import (
     auth,
     clips,
     documents,
+    exports,
     ingestion,
     jobs,
     notifications,
@@ -85,6 +86,7 @@ app.include_router(jobs.router)
 app.include_router(progress.router)
 app.include_router(clips.router)
 app.include_router(renders.router)
+app.include_router(exports.router)
 app.include_router(documents.router)
 app.include_router(transcripts.router)
 app.include_router(audit.router)
