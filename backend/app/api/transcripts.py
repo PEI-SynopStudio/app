@@ -8,7 +8,9 @@ from app.api.errors import SERVICE_ERRORS, http_error
 from app.core.config import (
     FIRST_POSITION,
     PROJECTS_ROUTE_PREFIX,
+    SPEAKER_LABEL_PATTERN,
     TRANSCRIPT_ROUTE,
+    TRANSCRIPT_SPEAKER_ROUTE,
     TRANSCRIPT_WORD_ROUTE,
     TRANSCRIPTION_ROUTE,
     TRANSCRIPTS_ROUTE_TAG,
@@ -17,8 +19,14 @@ from app.core.config import (
 from app.database.models import User
 from app.database.session import get_db
 from app.schemas.job import JobStatusResponseSchema
-from app.schemas.transcript_api import TranscriptResponse, TranscriptWordCorrection, TranscriptWordResponse
-from app.services.transcripts.transcripts import correct_word, read_transcript, request_transcription
+from app.schemas.transcript_api import (
+    TranscriptResponse,
+    TranscriptSpeakerRename,
+    TranscriptSpeakerResponse,
+    TranscriptWordCorrection,
+    TranscriptWordResponse,
+)
+from app.services.transcripts.transcripts import correct_word, read_transcript, rename_speaker, request_transcription
 from app.services.workflow.dispatcher import JobDispatcher
 from app.services.workflow.rabbitmq import get_dispatcher
 
@@ -49,6 +57,22 @@ def correct_transcript_word(
 ):
     try:
         return correct_word(db, project_id, position, body, actor=user)
+    except SERVICE_ERRORS as exc:
+        raise http_error(exc) from exc
+
+
+@router.patch(
+    TRANSCRIPT_SPEAKER_ROUTE, response_model=TranscriptSpeakerResponse, dependencies=[Depends(require_project_access)]
+)
+def rename_transcript_speaker(
+    project_id: str,
+    body: TranscriptSpeakerRename,
+    label: str = Path(pattern=SPEAKER_LABEL_PATTERN),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return rename_speaker(db, project_id, label, body, actor=user)
     except SERVICE_ERRORS as exc:
         raise http_error(exc) from exc
 

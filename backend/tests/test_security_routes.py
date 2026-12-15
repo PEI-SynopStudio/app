@@ -19,6 +19,8 @@ from app.core.config import (
     HEALTH_ROUTE,
     LOGIN_ROUTE,
     LOGOUT_ROUTE,
+    NOTIFICATIONS_ROUTE_PREFIX,
+    NOTIFICATIONS_WS_ROUTE,
     PROGRESS_WS_ROUTE,
     PROJECTS_ROUTE_PREFIX,
     REGISTER_ROUTE,
@@ -40,8 +42,12 @@ PUBLIC_ROUTES = {
     ("POST", AUTH_ROUTE_PREFIX + LOGOUT_ROUTE): "signing out without a session is harmless and succeeds",
     ("GET", AUTH_ROUTE_PREFIX + ACCOUNT_ROUTE): "only a redirect to the Keycloak account page, which signs in itself",
 }
-# The WebSocket is checked in test_progress_ws.py (close codes 4401 and 4404).
-CHECKED_WEBSOCKETS = {PROJECTS_ROUTE_PREFIX + PROGRESS_WS_ROUTE}
+# Each WebSocket is checked in its own tests: the progress one in test_progress_ws.py (close codes 4401 and 4404),
+# the notifications one in test_notifications_ws.py (4401; it watches the user, not a project, so it has no 4404).
+CHECKED_WEBSOCKETS = {
+    PROJECTS_ROUTE_PREFIX + PROGRESS_WS_ROUTE,
+    NOTIFICATIONS_ROUTE_PREFIX + NOTIFICATIONS_WS_ROUTE,
+}
 
 
 
@@ -135,4 +141,4 @@ def test_every_documented_route_is_checked():
 def test_every_websocket_route_is_checked():
     websockets = {route.path for route in all_routes() if isinstance(route, APIWebSocketRoute)}
 
-    assert websockets == CHECKED_WEBSOCKETS, "add the new WebSocket's 4401/4404 checks to test_progress_ws.py"
+    assert websockets == CHECKED_WEBSOCKETS, "test the new WebSocket's 4401 (and 4404) closes, then add it here"

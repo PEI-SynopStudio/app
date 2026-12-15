@@ -4,6 +4,7 @@ from app.database.models.clip import Clip
 from app.database.models.clip_render import ClipRender
 from app.database.models.job import Job
 from app.database.models.media_asset import MediaAsset
+from app.database.models.notification import Notification
 from app.database.models.project import Project
 from app.database.models.project_document import ProjectDocument
 from app.database.models.topic import Topic
@@ -19,6 +20,7 @@ __all__ = [
     "ClipRender",
     "Job",
     "MediaAsset",
+    "Notification",
     "Project",
     "ProjectDocument",
     "Topic",

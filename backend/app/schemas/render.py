@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import uuid
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.core.config import ERROR_RENDER_PART_ORDER, AspectRatioEnum
+from app.core.config import ERROR_RENDER_PART_ORDER, AspectRatioEnum, CaptionStyle
+from app.schemas.subtitles import SubtitleCue
 from app.schemas.transcript import Count, Seconds
 
 
@@ -26,6 +27,13 @@ class RenderedPart(RenderPart):
     output_start: Seconds  # where the part starts in the rendered clip; subtitle times build on it (T4.22)
 
 
+class RenderSubtitles(BaseModel):
+    """Subtitles burned into the files (FR17, T4.22 extra): the clip's cues, timed from its start, and their look."""
+
+    style: CaptionStyle
+    cues: List[SubtitleCue]
+
+
 class RenderedFile(BaseModel):
     aspect_ratio: AspectRatioEnum
     key: str
@@ -34,6 +42,7 @@ class RenderedFile(BaseModel):
     frame_rate: float
     duration_seconds: Seconds
     size_bytes: Count
+    subtitles_style: Optional[CaptionStyle] = None  # burned into the file; None without subtitles
 
 
 class ClipRenderOutput(BaseModel):

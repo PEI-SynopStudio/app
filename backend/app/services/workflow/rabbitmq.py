@@ -22,6 +22,9 @@ from app.core.config import (
     MEDIA_EVENTS_EXCHANGE,
     MEDIA_INGESTED_EVENT,
     MEDIA_INGESTED_QUEUE,
+    NOTIFICATION_EMAIL_ROUTING_KEY,
+    NOTIFICATION_EMAILS_QUEUE,
+    NOTIFICATIONS_EXCHANGE,
     TRANSCRIPT_READY_EVENT,
     TRANSCRIPT_READY_QUEUE,
     DEAD_LETTER_EXCHANGE,
@@ -83,6 +86,17 @@ async def declare_media_events_exchange(channel: AbstractChannel) -> AbstractExc
 async def declare_media_ingested_queue(channel: AbstractChannel) -> AbstractQueue:
     await declare_media_events_exchange(channel)
     return await channel.declare_queue(MEDIA_INGESTED_QUEUE, durable=True)
+
+
+async def declare_notification_emails_queue(channel: AbstractChannel) -> Tuple[AbstractExchange, AbstractQueue]:
+    """Backend to its email sender; declared by both sides, so an email published before the sender starts waits."""
+    await declare_dead_letter_queue(channel)
+    exchange = await channel.declare_exchange(NOTIFICATIONS_EXCHANGE, aio_pika.ExchangeType.DIRECT, durable=True)
+    queue = await channel.declare_queue(
+        NOTIFICATION_EMAILS_QUEUE, durable=True, arguments={DEAD_LETTER_EXCHANGE_ARG: DEAD_LETTER_EXCHANGE}
+    )
+    await queue.bind(exchange, NOTIFICATION_EMAIL_ROUTING_KEY)
+    return exchange, queue
 
 
 # Publish each job to the durable jobs exchange, with its type as the routing key.

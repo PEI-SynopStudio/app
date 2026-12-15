@@ -1,12 +1,14 @@
 /* =========================================================
    SynopStudio — tokens, base e componentes partilhados
-   Paleta: #FFFFFF · #111111 · #E54823
+   Paleta: #FFFFFF · #111111 · #E54823 · #17803F (estado concluído)
    ========================================================= */
 
 :root {
   --c-white: #ffffff;
   --c-ink: #111111;
   --c-accent: #e54823;
+  /* Only for a finished pipeline step (the "Video imported" and "Transcribed" badges); 5:1 contrast on white for small text. */
+  --c-success: #17803f;
 
   /* Tokens semânticos (superfície clara por omissão) */
   --bg: var(--c-white);
@@ -529,6 +531,13 @@ ul {
 .badge--transcription_failed {
   border-color: var(--c-accent);
   color: var(--c-accent);
+}
+
+/* A pipeline step finished: the video is in, or its transcript is ready. */
+.badge--ingested,
+.badge--transcribed {
+  border-color: var(--c-success);
+  color: var(--c-success);
 }
 /* ---------- Logo ---------- */
 .logo {

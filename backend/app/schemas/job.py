@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Annotated, Any, List, Literal
+from typing import Annotated, Any, List, Literal, Optional
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, computed_field, model_validator
@@ -29,7 +29,7 @@ from app.schemas.enums import (
     JobTypeEnum,
 )
 from app.schemas.clips import ClipOptions, SourceInterval
-from app.schemas.render import RenderPart
+from app.schemas.render import RenderPart, RenderSubtitles
 from app.schemas.timecode import parse_time
 
 
@@ -82,6 +82,7 @@ class ClipRenderParams(_StrictModel):
     clip_id: UUID
     intervals: List[SourceInterval] = Field(min_length=1)  # the approved clip's intervals, kept for traceability (FR11)
     parts: List[RenderPart] = Field(min_length=1)  # what is cut, in play order: each interval plus its padding
+    subtitles: Optional[RenderSubtitles] = None  # burned into the files; None for a project without subtitles
 
     @model_validator(mode="after")
     def _validate(self) -> ClipRenderParams:

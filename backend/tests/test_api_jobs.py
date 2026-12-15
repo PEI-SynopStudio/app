@@ -3,14 +3,16 @@ from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app import main as main_module
-from app.core.config import JobStatusEnum, LicenseType
+from app.core.config import AuditAction, JobStatusEnum, JobTypeEnum, LicenseType
 from app.core.exceptions import JobDispatchError
-from app.database.models import Job
+from app.database.models import AuditLog, Job
 from app.main import app
 from app.schemas.job import IngestionParams
 from app.schemas.project import ProjectCreate
+from app.services.auth.auth import actor_hash
 from app.services.projects.projects import create_project
 from app.services.workflow.dispatcher import JobDispatcher
 from app.services.workflow.jobs import create_ingestion_job, queue_job
@@ -69,6 +71,11 @@ def queued_job(db, owner=None):
     ), owner)
     params = IngestionParams(source_url=SAMPLE_URL)
     return queue_job(db, create_ingestion_job(db, str(project.id), params, SAMPLE_URL))
+
+
+def cancellations(db, project_id):
+    query = select(AuditLog).where(AuditLog.project_id == project_id, AuditLog.action == AuditAction.JOB_CANCELLED)
+    return list(db.scalars(query))
 
 
 def test_job_can_be_read(client, db, user):
@@ -210,3 +217,33 @@ def test_jobs_of_a_project_the_user_does_not_own_are_not_found(client, db):
     assert client.post(f"/projects/{job.project_id}/jobs/{job.id}/cancel").status_code == 404
     db.expire_all()
     assert db.get(Job, job.id).status == JobStatusEnum.QUEUED
+
+
+def test_a_cancellation_is_recorded_with_the_user(client, db, user):
+    job = queued_job(db, user)
+
+    client.post(f"/projects/{job.project_id}/jobs/{job.id}/cancel")
+
+    [entry] = cancellations(db, job.project_id)
+    assert entry.details == {"job_id": str(job.id), "job_type": "ingestion"}
+    assert entry.actor_hash == actor_hash(user.id)
+
+
+def test_cancelling_a_transcription_is_recorded_too(client, db, user):
+    project_id = queued_job(db, user).project_id
+    job = Job(project_id=project_id, job_type=JobTypeEnum.TRANSCRIPTION, status=JobStatusEnum.QUEUED, parameters={})
+    db.add(job)
+    db.commit()
+
+    assert client.post(f"/projects/{project_id}/jobs/{job.id}/cancel").status_code == 200
+
+    [entry] = cancellations(db, project_id)
+    assert (entry.details["job_type"], entry.actor_hash) == ("transcription", actor_hash(user.id))
+
+
+def test_a_refused_cancellation_records_nothing(client, db, user):
+    job = queued_job(db, user)
+    client.post(f"/projects/{job.project_id}/jobs/{job.id}/cancel")
+
+    assert client.post(f"/projects/{job.project_id}/jobs/{job.id}/cancel").status_code == 409
+    assert len(cancellations(db, job.project_id)) == 1

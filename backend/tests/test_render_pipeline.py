@@ -1,20 +1,27 @@
 import threading
 import uuid
 
+import av
+import numpy as np
 import pytest
 
 from app.core.config import (
     ERROR_CLIP_RENDER_INTERNAL,
     ERROR_STORAGE_UNAVAILABLE,
+    SUBTITLE_FONT_DIR,
+    SUBTITLE_FONT_FILE,
     AspectRatioEnum,
+    CaptionStyle,
     JobErrorCodeEnum,
     JobStatusEnum,
     JobStepProcessingEnum,
 )
 from app.schemas.clips import SourceInterval
 from app.schemas.job import ClipRenderParams, JobRequestMessage
-from app.schemas.render import ClipRenderOutput, RenderPart
+from app.schemas.render import ClipRenderOutput, RenderPart, RenderSubtitles
+from app.schemas.subtitles import SubtitleCue
 from app.services.storage.local import LocalStorage
+from app.services.video.captions import draw_cue
 from app.services.workflow import render_pipeline
 from app.services.workflow.render_pipeline import run_clip_render
 from in_memory_object_storage import InMemoryObjectStorage, UnavailableObjectStorage
@@ -50,7 +57,7 @@ def object_storage(project_id, tmp_path):
     return storage
 
 
-def request(project_id, parts=PARTS, source_key=SOURCE_KEY):
+def request(project_id, parts=PARTS, source_key=SOURCE_KEY, subtitles=None):
     intervals = [
         SourceInterval(first_sentence=0, last_sentence=0, first_word=0, last_word=0, start=start, end=end)
         for start, end in parts
@@ -62,6 +69,7 @@ def request(project_id, parts=PARTS, source_key=SOURCE_KEY):
             clip_id=uuid.uuid4(),
             intervals=intervals,
             parts=[RenderPart(start=start, end=end) for start, end in parts],
+            subtitles=subtitles,
         ),
         source_key=source_key,
         time_offset_seconds=OFFSET,
@@ -124,6 +132,41 @@ def test_original_seconds_are_cut_from_the_source_that_starts_at_the_offset(stor
     starts = [part.output_start for part in output.parts]
     for time, number in frame_numbers(rendered):
         assert number == shown_number(source_time(in_source, starts, time))
+
+@pytest.mark.skipif(
+    not (SUBTITLE_FONT_DIR / SUBTITLE_FONT_FILE).exists(), reason="DejaVu fonts not installed (fonts-dejavu-core)"
+)
+def test_the_subtitles_are_burned_into_both_files(storage, object_storage, project_id, tmp_path):
+    cue = SubtitleCue(start=0.2, end=0.6, lines=["Bom dia."])
+    subtitles = RenderSubtitles(style=CaptionStyle.CLASSIC, cues=[cue])
+
+    plain, _ = run(storage, object_storage, request(project_id))
+    burned, _ = run(storage, object_storage, request(project_id, subtitles=subtitles))
+
+    plain_files = ClipRenderOutput.model_validate(plain.output).files
+    burned_files = ClipRenderOutput.model_validate(burned.output).files
+    assert [file.subtitles_style for file in plain_files] == [None, None]
+    assert [file.subtitles_style for file in burned_files] == [CaptionStyle.CLASSIC, CaptionStyle.CLASSIC]
+    for without, with_cue in zip(plain_files, burned_files):
+        image = draw_cue(cue.lines, with_cue.width, with_cue.height, CaptionStyle.CLASSIC)
+        rows, columns, _ = image.pixels.shape
+        area = (slice(image.y, image.y + rows), slice(image.x, image.x + columns))
+        frames = zip(
+            grey_frames(object_storage, project_id, without.key, tmp_path / "plain.mp4"),
+            grey_frames(object_storage, project_id, with_cue.key, tmp_path / "burned.mp4"),
+        )
+        for number, (a, b) in enumerate(frames):
+            difference = np.abs(a[area].astype(int) - b[area].astype(int)).mean()
+            if cue.start <= number / FRAME_RATE < cue.end:
+                assert difference > 20, (with_cue.aspect_ratio, number)
+            else:
+                assert difference < 5, (with_cue.aspect_ratio, number)
+
+
+def grey_frames(object_storage, project_id, key, path):
+    path.write_bytes(object_storage.objects[(project_id, key)])
+    with av.open(str(path)) as container:
+        return [frame.to_ndarray(format="gray") for frame in container.decode(video=0)]
 
 
 def test_the_scratch_files_are_removed(storage, object_storage, project_id):

@@ -7,6 +7,7 @@ export const PATHS = {
   signup: "/signup",
   app: "/app",
   newProject: "/app/new",
+  notifications: "/app/notifications",
   settings: "/app/settings",
 } as const;
 
@@ -63,14 +64,14 @@ export function safeNextPath(next: string | null): string {
   return url.pathname + url.search + url.hash;
 }
 
-/** A project's page: its settings, its licence metadata, where its video stands and its clips. */
+/** A project's page: its settings, its licence metadata, its video (import, progress, player) and its clips. */
 export function projectPath(projectId: string): string {
   return `${PATHS.app}/projects/${projectId}`;
 }
 
-/** A project's video page: its upload or link import and the state of its ingestion. */
-export function projectVideoPath(projectId: string): string {
-  return `${projectPath(projectId)}/video`;
+/** A project's history: who did what and when (FR18, T4.25). */
+export function projectHistoryPath(projectId: string): string {
+  return `${projectPath(projectId)}/history`;
 }
 
 
@@ -87,4 +88,9 @@ export function clipSettingsPath(projectId: string): string {
 /** The editor of one clip (T4.19). */
 export function clipEditorPath(projectId: string, clipId: string): string {
   return `${projectClipsPath(projectId)}/${clipId}/edit`;
+}
+
+/** The export of a project's approved clips: video files, subtitles and metadata (FR19, T4.24). */
+export function projectExportPath(projectId: string): string {
+  return `${projectPath(projectId)}/export`;
 }

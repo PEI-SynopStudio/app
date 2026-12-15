@@ -44,6 +44,8 @@ DEFAULT_WHISPER_DEVICE = "cpu"
 DEFAULT_WHISPER_COMPUTE_TYPE = "int8"
 DEFAULT_SPEECH_CPU_THREADS = 4
 DEFAULT_SPEECH_MODELS_DIR = "/data/models"
+# Words the speech model was less sure of than this are underlined in the transcript panel (FR13).
+DEFAULT_LOW_CONFIDENCE_THRESHOLD = 0.5
 DEFAULT_LANGUAGE = "pt"
 DEFAULT_DATABASE_URL = "postgresql+psycopg2://pei:pei@postgres:5432/pei"
 DEFAULT_DATABASE_ECHO = "false"
@@ -63,6 +65,11 @@ DEFAULT_API_PUBLIC_PATH = "/api"
 DEFAULT_IDP_TIMEOUT_SECONDS = 10
 DEFAULT_LOGIN_REQUEST_TTL_SECONDS = 10 * 60
 DEFAULT_REAUTH_MAX_AGE_SECONDS = 5 * 60
+# SMTP of the notification emails (T4.39); without SMTP_HOST no email is sent.
+DEFAULT_SMTP_PORT = 587
+DEFAULT_SMTP_STARTTLS = "true"
+DEFAULT_SMTP_FROM = "SynopStudio <no-reply@localhost>"
+DEFAULT_SMTP_TIMEOUT_SECONDS = 10
 
 # --- Storage layout ---
 PROJECTS_DIR = "projects"
@@ -189,6 +196,9 @@ DOCUMENTS_ROUTE_TAG = "documents"
 DOCUMENTS_ROUTE = "/{project_id}/documents"
 DOCUMENT_ROUTE = "/{project_id}/documents/{document_id}"
 
+AUDIT_ROUTE_TAG = "audit"
+AUDIT_ROUTE = "/{project_id}/audit"
+
 
 # Application close codes start at 4000; 4404 mirrors the HTTP 404.
 WS_CLOSE_PROJECT_NOT_FOUND = 4404
@@ -278,7 +288,9 @@ LOG_TRANSCRIPTION_NOT_STARTED = "Transcription of ingestion job %s not started: 
 LOG_TRANSCRIPTION_NO_VIDEO = "Ingestion job %s has no video left to transcribe; event ignored"
 LOG_TRIGGER_FAILED = "Media event of ingestion job %s could not be handled"
 ERROR_JOB_STALLED = "The job stopped reporting progress; please submit it again."
-LOG_SWEEP_DONE = "Sweep closed %d stalled job(s), %d abandoned upload(s), %d expired session(s)"
+LOG_SWEEP_DONE = (
+    "Sweep closed %d stalled job(s), %d abandoned upload(s), %d expired session(s), %d expired audit entry(ies)"
+)
 ERROR_JOB_QUEUED_STALLED = "The job never started processing; please submit it again."
 LOG_SWEEP_FAILED = "Periodic sweep failed"
 LOG_SWEEP_PURGE_FAILED = "Abandoned uploads could not be removed"
@@ -969,14 +981,41 @@ class AuditAction(str, Enum):
     CLIP_RENDER_DISCARDED = "clip_render.discarded"
     TRANSCRIPT_WORD_CORRECTED = "transcript.word_corrected"
     TRANSCRIPT_SPEAKER_RENAMED = "transcript.speaker_renamed"
+    JOB_CANCELLED = "job.cancelled"
 
 
+# How long audit entries are kept (MS3 §1.4.3). Must match interval '12 months' in migration 0002,
+# whose trigger refuses to delete younger entries.
+AUDIT_RETENTION_MONTHS = 12
+
+# --- Audit history (T4.25; FR18) ---
+AUDIT_LIST_MIN_LIMIT = 1
+AUDIT_LIST_DEFAULT_LIMIT = 50
+AUDIT_LIST_MAX_LIMIT = 100
+AUDIT_LIST_MIN_OFFSET = 0
+
+
+class AuditActorEnum(str, Enum):
+    """Who made an audit entry, as the history shows it; the user's hash is never shown (MS3 §1.1.3)."""
+    USER = "user"
+    AI = "ai"
+    SYSTEM = "system"
+
+
+# Entries without a user that hold an AI output: the transcript, the topics and the clip proposals.
+AUDIT_AI_ACTIONS = frozenset({
+    AuditAction.TRANSCRIPTION_COMPLETED,
+    AuditAction.TOPICS_GENERATED,
+    AuditAction.CLIP_PROPOSED,
+    AuditAction.CLIP_PROPOSAL_COMPLETED,
+})
 # Project fields copied to the audit log, which outlives the project (MS3 §1.4.3).
 AUDIT_PROJECT_FIELDS = {"title"}
 AUDIT_LICENCE_FIELDS = {"author", "license_type", "copyright_notice", "licence_confirmed", "authorship_confirmed"}
 AUDIT_DETAIL_FILE_NAME = "file_name"
 AUDIT_DETAIL_SIZE_BYTES = "size_bytes"
 AUDIT_DETAIL_JOB_ID = "job_id"
+AUDIT_DETAIL_JOB_TYPE = "job_type"
 AUDIT_DETAIL_SOURCE = "source"
 AUDIT_DETAIL_ERROR_CODE = "error_code"
 AUDIT_DETAIL_CLIP_ID = "clip_id"
@@ -1369,6 +1408,7 @@ ERROR_INGESTION_DURING_RENDER = (
 )
 AUDIT_DETAIL_INTERVALS = "intervals"
 AUDIT_DETAIL_PARTS = "parts"
+AUDIT_DETAIL_SUBTITLES_STYLE = "subtitles_style"
 AUDIT_DETAIL_KEYS = "keys"
 # Field of a stored RenderedFile that holds its object storage key.
 RENDER_FILE_KEY_FIELD = "key"
@@ -1380,6 +1420,121 @@ RENDER_CONTENT_TYPE = "video/mp4"
 RENDER_DOWNLOAD_NAME = "clip-{number}-{file}"
 CONTENT_DISPOSITION_ATTACHMENT = 'attachment; filename="{name}"'
 
+# --- Clip export (T4.24; FR15, FR16, FR19; MS3 §1.3.1, §1.3.4) ---
+EXPORTS_ROUTE_TAG = "exports"
+CLIP_EXPORT_ROUTE = "/{project_id}/clips/{clip_id}/export"
+# The clip's WebVTT for the app's player (T4.22); never cached, so a corrected word shows at the next read.
+CLIP_SUBTITLES_ROUTE = "/{project_id}/clips/{clip_id}/subtitles"
+CLIP_SUBTITLES_HEADERS = {"Cache-Control": "no-store"}
+ERROR_CLIP_EXPORT_NOT_APPROVED = "Clip {clip_id} is not approved; only approved clips are exported."
+ERROR_CLIP_NOT_RENDERED = "Clip {clip_id} has no video files yet; it can be exported once its render finishes."
+# The subtitles and the metadata are written next to the MP4 files, in the folder of their render job, so they go
+# with them when the render is replaced or discarded. They are written again on every export, so a word corrected
+# after the render is exported as corrected.
+EXPORT_SUBTITLES_FILE = "subtitles.vtt"
+EXPORT_METADATA_FILE = "metadata.json"
+EXPORT_SUBTITLES_CONTENT_TYPE = "text/vtt; charset=utf-8"
+EXPORT_METADATA_CONTENT_TYPE = "application/json"
+EXPORT_TEXT_ENCODING = "utf-8"
+EXPORT_METADATA_INDENT = 2
+# Version of the metadata.json format: a change that breaks its readers gets a new one.
+EXPORT_METADATA_VERSION = 1
+# The clip's text the AI wrote (FR16); the subtitles are the transcript, word for word (FR15).
+EXPORT_AI_GENERATED_FIELDS = ("title", "rationale")
+
+
+class ExportFileKindEnum(str, Enum):
+    VIDEO = "video"
+    SUBTITLES = "subtitles"
+    METADATA = "metadata"
+
+
+# WebVTT subtitles (MS3 §1.3.4): cues of whole words, at most two lines each. A new cue starts after the end of a
+# sentence, at a new part of the clip, at a change of speaker, after a pause, or when the cue would grow too long.
+WEBVTT_HEADER = "WEBVTT"
+WEBVTT_CUE_TIMING = "{start} --> {end}"
+WEBVTT_TIMESTAMP = "{hours:02d}:{minutes:02d}:{seconds:02d}.{milliseconds:03d}"
+WEBVTT_LINE_SEPARATOR = "\n"
+WEBVTT_BLOCK_SEPARATOR = "\n\n"
+WEBVTT_LINE_MAX_CHARACTERS = 42
+WEBVTT_CUE_MAX_LINES = 2
+# Shorter than two full lines, so a cue can be read before the next one.
+WEBVTT_CUE_MAX_CHARACTERS = 70
+WEBVTT_CUE_MAX_SECONDS = 6.0
+WEBVTT_CUE_MAX_PAUSE_SECONDS = 1.0
+# A word without duration still shows for this long.
+WEBVTT_CUE_MIN_SECONDS = 0.04
+MILLISECONDS_PER_SECOND = 1000
+SECONDS_PER_MINUTE = 60
+SECONDS_PER_HOUR = 3600
+ERROR_SUBTITLE_PARTS_MISMATCH = "Subtitles need the words of every rendered part: {parts} parts, {intervals} intervals."
+
+
+# Burned-in subtitles: each cue is drawn once with Pillow in the project's caption style, then
+# blended into the frames. Only greys: where the subtitles cover the picture its chroma becomes neutral, so the cue
+# can be blended into the yuv420p frame without converting its colours.
+SUBTITLE_FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")  # fonts-dejavu-core, installed by backend/Dockerfile
+SUBTITLE_FONT_FILE = "DejaVuSans.ttf"
+SUBTITLE_BOLD_FONT_FILE = "DejaVuSans-Bold.ttf"
+SUBTITLE_FONT_CACHE_SIZE = 32
+# Font size: a share of the frame's height, but never more than a share of its width, so a full line fits in 9:16.
+SUBTITLE_FONT_HEIGHT_SHARE = 0.05
+SUBTITLE_FONT_WIDTH_SHARE = 0.034
+SUBTITLE_MIN_FONT_SIZE = 8
+SUBTITLE_SIDE_MARGIN_SHARE = 0.05  # of the frame's width, on each side
+SUBTITLE_BOTTOM_MARGIN_SHARE = 0.12  # of the frame's height, as in the caption previews of the frontend
+SUBTITLE_LINE_GAP_SHARE = 0.15  # of the font size
+SUBTITLE_BOX_PADDING_X_SHARE = 0.4  # of the font size
+SUBTITLE_BOX_PADDING_Y_SHARE = 0.1
+SUBTITLE_IMAGE_MODE = "RGBA"
+SUBTITLE_PREMULTIPLIED_MODE = "RGBa"
+SUBTITLE_TEXT_ANCHOR = "la"  # left, ascender
+SUBTITLE_TRANSPARENT = (0, 0, 0, 0)
+SUBTITLE_OPAQUE = 255
+GREY_WHITE = 255
+GREY_BLACK = 0
+GREY_INK = 17
+
+
+@dataclass(frozen=True)
+class SubtitleLook:
+    bold: bool
+    size_scale: float  # of the font size
+    text_grey: int
+    stroke_grey: int
+    stroke_share: float  # width of the outline, of the font size; 0 for none
+    box_grey: Optional[int]  # a box behind each line, or None
+    opacity: float
+
+
+# The four caption styles of the New Project form. The text is never changed (no capitals in "bold"): FR15.
+SUBTITLE_LOOKS = {
+    CaptionStyle.CLASSIC: SubtitleLook(
+        bold=False, size_scale=1.0, text_grey=GREY_WHITE, stroke_grey=GREY_BLACK, stroke_share=0.08, box_grey=None,
+        opacity=1.0,
+    ),
+    CaptionStyle.BOLD: SubtitleLook(
+        bold=True, size_scale=1.1, text_grey=GREY_WHITE, stroke_grey=GREY_BLACK, stroke_share=0.12, box_grey=None,
+        opacity=1.0,
+    ),
+    CaptionStyle.BOXED: SubtitleLook(
+        bold=False, size_scale=1.0, text_grey=GREY_INK, stroke_grey=GREY_INK, stroke_share=0.0, box_grey=GREY_WHITE,
+        opacity=1.0,
+    ),
+    CaptionStyle.MINIMAL: SubtitleLook(
+        bold=False, size_scale=0.85, text_grey=GREY_WHITE, stroke_grey=GREY_BLACK, stroke_share=0.04, box_grey=None,
+        opacity=0.9,
+    ),
+}
+
+
+# Blending into the encoder's yuv420p frames, limited range: luma goes from 16 (black) to 235 (white) and greys have
+# neutral chroma; one chroma sample covers 2 x 2 pixels.
+SUBTITLE_LUMA_BLACK = 16
+SUBTITLE_LUMA_RANGE = 219
+SUBTITLE_NEUTRAL_CHROMA = 128
+SUBTITLE_CHROMA_SUBSAMPLING = 2
+
 # --- Transcript corrections (T4.9; FR18) ---
 TRANSCRIPT_WORD_ROUTE = "/{project_id}/transcript/words/{position}"
 TRANSCRIPT_WORD_MAX_LENGTH = 100
@@ -1388,6 +1543,92 @@ ERROR_TRANSCRIPT_WORD_NOT_FOUND = "The transcript of project {project_id} has no
 AUDIT_DETAIL_WORD_POSITION = "word_position"
 AUDIT_DETAIL_OLD_TEXT = "old_text"
 AUDIT_DETAIL_NEW_TEXT = "new_text"
+TRANSCRIPT_SPEAKER_ROUTE = "/{project_id}/transcript/speakers/{label}"
+ERROR_TRANSCRIPT_SPEAKER_NOT_FOUND = "The transcript of project {project_id} has no speaker {label}."
+ERROR_TRANSCRIPT_SPEAKER_NAME_TAKEN = "Speaker {label} is already called {name!r}; give each speaker its own name."
+AUDIT_DETAIL_SPEAKER_LABEL = "speaker_label"
+AUDIT_DETAIL_OLD_NAME = "old_name"
+AUDIT_DETAIL_NEW_NAME = "new_name"
+
+# --- Notifications (T4.39) ---
+TABLE_NOTIFICATIONS = "notifications"
+# A user's notifications are always read newest first.
+NOTIFICATIONS_USER_CREATED_INDEX = "ix_notifications_user_id_created_at"
+NOTIFICATION_EMAIL_NO_ATTEMPTS = 0
+# Only these endings notify; a job the user cancelled notifies nobody.
+NOTIFIED_JOB_STATUSES = (JobStatusEnum.COMPLETED, JobStatusEnum.FAILED)
+NOTIFICATIONS_ROUTE_PREFIX = "/notifications"
+NOTIFICATIONS_ROUTE_TAG = "notifications"
+NOTIFICATION_ROUTE = "/{notification_id}"
+NOTIFICATION_READ_ROUTE = "/{notification_id}/read"
+NOTIFICATIONS_READ_ALL_ROUTE = "/read-all"
+# The read notifications, as a collection to delete.
+NOTIFICATIONS_READ_ROUTE = "/read"
+NOTIFICATION_SETTINGS_ROUTE = "/settings"
+NOTIFICATION_LIST_MIN_LIMIT = 1
+NOTIFICATION_LIST_DEFAULT_LIMIT = 20
+NOTIFICATION_LIST_MAX_LIMIT = 100
+NOTIFICATION_LIST_MIN_OFFSET = 0
+ERROR_INVALID_NOTIFICATION_ID = "Invalid notification ID: {notification_id!r}"
+ERROR_NOTIFICATION_NOT_FOUND = "Notification not found: {notification_id}"
+NOTIFICATIONS_WS_ROUTE = "/ws"
+# Messages a socket may still owe its client; one that falls this far behind reads the list again when it reconnects.
+NOTIFICATION_QUEUE_SIZE = 100
+
+
+class NotificationEmailStatus(str, Enum):
+    """Where the optional email of a notification stands; a notification without an email has none."""
+    PENDING = "pending"  # waiting in the queue of the email sender
+    SENT = "sent"
+    FAILED = "failed"  # every attempt failed; the job is never changed
+
+
+class NotificationEventType(str, Enum):
+    """Messages of the notifications socket."""
+    READY = "ready"  # the server is watching: the client reads the list now, so nothing created meanwhile is missed
+    CREATED = "created"
+
+
+# The endings whose notification may also go by email: the transcript is ready, the clip proposals are generated.
+EMAILED_NOTIFICATIONS = (
+    (JobTypeEnum.TRANSCRIPTION, JobStatusEnum.COMPLETED),
+    (JobTypeEnum.CLIP_PROPOSAL, JobStatusEnum.COMPLETED),
+)
+# The project's page in the frontend, after APP_PUBLIC_URL.
+PROJECT_PAGE_PATH = "/app/projects/{project_id}"
+EMAIL_SUBJECTS = {
+    JobTypeEnum.TRANSCRIPTION: 'The transcript of "{title}" is ready',
+    JobTypeEnum.CLIP_PROPOSAL: 'Clip proposals for "{title}" are ready',
+}
+EMAIL_EVENTS = {
+    JobTypeEnum.TRANSCRIPTION: "The transcript is ready",
+    JobTypeEnum.CLIP_PROPOSAL: "The clip proposals are ready",
+}
+# Only the project's title and link: never transcript text or media links (T4.39).
+EMAIL_BODY = (
+    "Hello {name},\n\n"
+    '{event} for your project "{title}".\n\n'
+    "Open the project: {link}\n\n"
+    "You get this email because email notifications are on in Settings > Notifications. "
+    "You can turn them off there at any time.\n\n"
+    "SynopStudio\n"
+)
+ERROR_EMAIL_NOT_SENT = "The SMTP server did not accept the notification email."
+# Backend to its email sender; durable, so an email waits while the sender or the SMTP server is down.
+NOTIFICATIONS_EXCHANGE = "notifications"
+NOTIFICATION_EMAILS_QUEUE = "notification.emails"
+NOTIFICATION_EMAIL_ROUTING_KEY = "notification.email"
+# A send that fails is tried again after a pause; after this many attempts the email is given up (FAILED).
+EMAIL_MAX_ATTEMPTS = 5
+EMAIL_RETRY_SECONDS = 30.0
+LOG_EMAIL_SENDER_UNAVAILABLE = "Email sender cannot reach the broker or the database, retrying: %s"
+LOG_EMAIL_REQUEST_INVALID = "Invalid email request discarded: %s"
+LOG_EMAIL_SENDER_FAILED = "Email of notification %s could not be handled"
+LOG_EMAIL_SENT = "Email of notification %s sent"
+LOG_EMAIL_RETRY = "Email of notification %s not sent (attempt %d), trying again"
+LOG_EMAIL_GIVEN_UP = "Email of notification %s not sent after %d attempts; given up"
+
+
 # --- Evaluation dataset (T4.26, docs/evaluation-dataset.md) ---
 class RecordingKindEnum(str, Enum):
     """Kind of recording in the evaluation dataset; the dataset holds one of each."""
@@ -1473,6 +1714,7 @@ class Settings:
     whisper_compute_type: str
     speech_cpu_threads: int
     speech_models_dir: Path
+    low_confidence_threshold: float
     diarization_enabled: bool
     diarization_model: str
     default_language: str
@@ -1502,6 +1744,17 @@ class Settings:
     llm_model: Optional[str]
     llm_timeout_seconds: Optional[float]
     hf_token: Optional[str] = field(default=None, repr=False)
+    smtp_host: Optional[str] = None  # None: no email is sent; the dashboard notifications still work
+    smtp_port: int = DEFAULT_SMTP_PORT
+    smtp_username: Optional[str] = None
+    smtp_password: Optional[str] = field(default=None, repr=False)
+    smtp_starttls: bool = True
+    smtp_from: str = DEFAULT_SMTP_FROM
+    smtp_timeout_seconds: int = DEFAULT_SMTP_TIMEOUT_SECONDS
+
+    @property
+    def email_enabled(self) -> bool:
+        return self.smtp_host is not None
 
 
 @lru_cache
@@ -1539,6 +1792,9 @@ def get_settings() -> Settings:
         whisper_compute_type=os.environ.get("WHISPER_COMPUTE_TYPE", DEFAULT_WHISPER_COMPUTE_TYPE),
         speech_cpu_threads=int(os.environ.get("SPEECH_CPU_THREADS", DEFAULT_SPEECH_CPU_THREADS)),
         speech_models_dir=Path(os.environ.get("SPEECH_MODELS_DIR", DEFAULT_SPEECH_MODELS_DIR)),
+        low_confidence_threshold=float(
+            os.environ.get("LOW_CONFIDENCE_THRESHOLD", DEFAULT_LOW_CONFIDENCE_THRESHOLD)
+        ),
         diarization_enabled=os.environ.get("DIARIZATION_ENABLED", DEFAULT_DIARIZATION_ENABLED).lower() == ENV_TRUE_VALUE,
         diarization_model=os.environ.get("DIARIZATION_MODEL", DEFAULT_DIARIZATION_MODEL),
         default_language=os.environ.get("DEFAULT_LANGUAGE", DEFAULT_LANGUAGE),
@@ -1574,4 +1830,11 @@ def get_settings() -> Settings:
         llm_model=_optional_env("LLM_MODEL"),
         llm_timeout_seconds=float(llm_timeout_seconds) if llm_timeout_seconds else None,
         hf_token=_optional_env("HF_TOKEN"),
+        smtp_host=_optional_env("SMTP_HOST"),
+        smtp_port=int(os.environ.get("SMTP_PORT", DEFAULT_SMTP_PORT)),
+        smtp_username=_optional_env("SMTP_USERNAME"),
+        smtp_password=_optional_env("SMTP_PASSWORD"),
+        smtp_starttls=os.environ.get("SMTP_STARTTLS", DEFAULT_SMTP_STARTTLS).lower() == ENV_TRUE_VALUE,
+        smtp_from=os.environ.get("SMTP_FROM", DEFAULT_SMTP_FROM),
+        smtp_timeout_seconds=int(os.environ.get("SMTP_TIMEOUT_SECONDS", DEFAULT_SMTP_TIMEOUT_SECONDS)),
     )

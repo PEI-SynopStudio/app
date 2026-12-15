@@ -12,13 +12,16 @@ from app.core.config import (
 from app.core.exceptions import JobDispatchError, JobNotFoundError, ConflictError, DomainValidationError
 from app.services.auth.identity_provider import IdentityProviderError
 from app.services.clips.clips import ClipNotFoundError, ClipsTranscriptNotReadyError
+from app.services.clips.exports import ClipNotRenderedError
 from app.services.clips.renders import ClipNotApprovedError
+from app.services.notifications.notifications import NotificationNotFoundError
 from app.services.projects.documents import DocumentNotFoundError
 from app.services.projects.projects import LicenceNotConfirmedError, ProjectBusyError, ProjectNotFoundError
 from app.services.storage.object_storage import ObjectStorageError
 from app.services.transcripts.transcripts import (
     TranscriptAlreadyExistsError,
     TranscriptNotFoundError,
+    TranscriptSpeakerNotFoundError,
     TranscriptWordNotFoundError,
 )
 from app.services.video.playback import MediaNotReadyError
@@ -46,6 +49,7 @@ SERVICE_ERRORS = (
     ClipProposalAlreadyRunningError,
     ClipRenderAlreadyRunningError,
     ClipNotApprovedError,
+    ClipNotRenderedError,
     ClipsTranscriptNotReadyError,
     JobNotFoundError,
     JobDispatchError,
@@ -57,6 +61,8 @@ SERVICE_ERRORS = (
     TranscriptNotFoundError,
     TranscriptAlreadyExistsError,
     TranscriptWordNotFoundError,
+    TranscriptSpeakerNotFoundError,
+    NotificationNotFoundError,
 )
 
 
@@ -73,6 +79,8 @@ def http_error(exc: Exception) -> HTTPException:
             DocumentNotFoundError,
             TranscriptNotFoundError,
             TranscriptWordNotFoundError,
+            TranscriptSpeakerNotFoundError,
+            NotificationNotFoundError,
         ),
     ):
         code = status.HTTP_404_NOT_FOUND
@@ -86,6 +94,7 @@ def http_error(exc: Exception) -> HTTPException:
             ClipProposalAlreadyRunningError,
             ClipRenderAlreadyRunningError,
             ClipNotApprovedError,
+            ClipNotRenderedError,
             ClipsTranscriptNotReadyError,
             TranscriptAlreadyExistsError,
             UploadIncompleteError,

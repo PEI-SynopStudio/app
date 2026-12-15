@@ -5,7 +5,7 @@ from typing import List
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import require_project_access
+from app.api.dependencies import get_current_user, require_project_access
 from app.api.errors import SERVICE_ERRORS, http_error
 from app.core.config import (
     JOB_CANCEL_ROUTE,
@@ -16,7 +16,7 @@ from app.core.config import (
     PROJECTS_ROUTE_PREFIX,
 )
 from app.core.exceptions import JobDispatchError
-from app.database.models import Project
+from app.database.models import Project, User
 from app.database.session import get_db
 from app.schemas.job import JobStatusResponseSchema
 from app.services.workflow.dispatcher import JobDispatcher
@@ -53,6 +53,7 @@ def read_job(project_id: str, job_id: str, db: Session = Depends(get_db)):
 async def cancel_project_job(
     project_id: str,
     job_id: str,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     hub: JobProgressHub = Depends(get_progress_hub),
     dispatcher: JobDispatcher = Depends(get_dispatcher),
@@ -63,7 +64,7 @@ async def cancel_project_job(
     events of a cancelled job; the worker only runs on until the job ends.
     """
     try:
-        job = await asyncio.to_thread(cancel_job, db, project_id, job_id)
+        job = await asyncio.to_thread(cancel_job, db, project_id, job_id, user)
     except SERVICE_ERRORS as exc:
         raise http_error(exc) from exc
 
