@@ -113,7 +113,7 @@ MVP (Milestone 4): the whole path runs end to end on PostgreSQL, RabbitMQ and Se
 
 ## Commands
 
-Stack: Traefik is the entry point (https://localhost for the frontend, https://localhost/api for the backend, https://media.localhost for signed media links, https://auth.localhost for Keycloak; README "Endereços"). In development `docker-compose.override.yml` also publishes on 127.0.0.1: frontend :5173, backend :8000, Postgres :5432, RabbitMQ AMQP :5672 and management UI :15672, SeaweedFS S3 API :8333, Keycloak admin :8080, Mailpit :8025 (emails) and :1025 (SMTP); plus the `ingestion-worker` and `render-worker` services:
+Stack: Traefik is the entry point (https://localhost for the frontend, https://localhost/api for the backend, https://media.localhost for signed media links, https://auth.localhost for Keycloak; README "Addresses"). In development `docker-compose.override.yml` also publishes on 127.0.0.1: frontend :5173, backend :8000, Postgres :5432, RabbitMQ AMQP :5672 and management UI :15672, SeaweedFS S3 API :8333, Keycloak admin :8080, Mailpit :8025 (emails) and :1025 (SMTP); plus the `ingestion-worker` and `render-worker` services:
 - `sh traefik/generate-dev-cert.sh` — once, before the first start: the self-signed certificate for HTTPS. Unless the browser trusts it, accept it once at https://localhost, https://auth.localhost and https://media.localhost: the video and waveform load from the media host inside the page, so they fail with no warning shown.
 - `docker compose up --build` — start everything; backend and frontend hot-reload via bind mounts.
 - `docker compose down -v` — stop and delete volumes (DB, RabbitMQ, media).

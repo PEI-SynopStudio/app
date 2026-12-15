@@ -21,6 +21,7 @@
 - Explicit confirmation of copyright ownership or usage authorisation before processing.
 - Metadata permanently associated with the project for auditing.
 - **Acceptance:** the AI pipeline cannot be triggered without a valid licence and authorship confirmation.
+- **MVP:** project form and API with the licence and authorship confirmations, which every processing route checks (T4.3).
 
 **FR02 – Multi-source long-form video ingestion** (UC02, UC03; US03–US07)
 - Inputs: direct upload (MP4, MOV, MKV, WebM, AVI; H.264, H.265, VP9, AV1; AAC, MP3, Opus, PCM) or an authorised HTTP/HTTPS link (YouTube, Vimeo, institutional repositories); project ID; optional start/end timecodes.
@@ -32,11 +33,13 @@
 - Technical metadata persisted (runtime, dimensions, aspect ratio, frame rate, sample rate, source URL or file name); broker event triggers transcription.
 - Real-time progress notifications to the UI.
 - **Acceptance:** MP4, MOV, MKV and WebM processed without corruption; a valid YouTube URL is staged without manual steps; ingestion runs asynchronously without blocking or timing out the UI; files without decodable audio and invalid URLs return descriptive errors.
+- **MVP:** resumable 8 MB chunked upload up to 20 GB, YouTube and Vimeo links with an optional range, all the processing above and live progress. Institutional repositories are planned.
 
 **FR03 – Ingestion of authorised auxiliary context documents** (UC04; US08)
 - Upload PDF, PPTX, DOCX or TXT (papers, slides, briefing notes, glossaries).
 - Extract plain text, headings, speaker bios and acronyms; build a keyword and entity lexicon per project for speech recognition and LLM prompts.
 - **Acceptance:** extracted text is indexed and available to the transcription refinement module.
+- **MVP:** the API accepts and stores the documents. Text extraction and the lexicon are planned, and the project form does not send the files yet.
 
 ### Module 2 – Multimodal processing and AI transcription
 
