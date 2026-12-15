@@ -1,7 +1,7 @@
 # SynopStudio – Requirements
 
 > Sources: MS2 Elaboration report (functional requirements, actors, user stories, use cases, non-functional requirements), project proposal, MS3 report §1 (legal requirements and Terms of Service).
-> Requirements marked **(not yet specified)** have only a description in MS2; details are still to be defined.
+> Each requirement ends with what the MVP built (**MVP**) or **Planned**. Where MS2 gave only a description, what was built and the contracts (`docs/llm-contract.md`, `docs/speaker-contract.md`) specify the details.
 
 ## 1. Actors
 
@@ -43,61 +43,76 @@
 **FR04 – Synchronized audio transcription and time alignment** (UC05; US09)
 - Sentence- and word-level timestamped transcript; default European Portuguese, architecture extensible to other languages.
 - Inputs: normalized WAV; language parameter; acoustic context profile tag ("Academic Lecture", "Political Debate", "Conference", "Interview").
-- Processing, outputs and acceptance criteria **(not yet specified)**.
+- **MVP:** faster-whisper `large-v3-turbo` in windows of up to 10 minutes cut at pauses, word times aligned with wav2vec2, confidence per word, marked as AI-generated with the models and parameters used (`docs/speaker-contract.md`). Portuguese only for now: the project's language and the acoustic profile are not used yet.
 
 **FR05 – Speaker identification and voice turn attribution** (UC05, UC06; US10, US11)
-- Partition audio by speaker ("who spoke when"), including rapid turn-taking, similar voices and overlapping speech; speaker names can be corrected by the user. **(not yet specified)**
+- Partition audio by speaker ("who spoke when"), including rapid turn-taking, similar voices and overlapping speech; speaker names can be corrected by the user.
+- **MVP:** pyannote `speaker-diarization-community-1` when `DIARIZATION_ENABLED=true`. Each word gets the speaker it overlaps most, and the user names the speakers (`docs/speaker-contract.md`). Accuracy not measured yet.
 
 **FR06 – Terminology refinement using document context** (UC05; US12)
-- Compare ambiguous or low-confidence words against the lexicon from FR03. **(not yet specified)**
+- Compare ambiguous or low-confidence words against the lexicon from FR03.
+- **Planned.**
 
 ### Module 3 – Semantic segmentation and natural-language search
 
-**FR07 – Structural segmentation by topics, scenes and interventions** (UC07; US13) **(not yet specified)**
+**FR07 – Structural segmentation by topics, scenes and interventions** (UC07; US13)
+- **MVP:** topic segmentation of the transcript inside clip generation (`docs/llm-contract.md` §8.1). Topics are not shown to the user yet. Scenes and interventions are planned.
 
 **FR08 – Natural-language semantic search** (UC08; US14)
-- Search video, transcript and chapters by meaning, not exact keywords. **(not yet specified)**
+- Search video, transcript and chapters by meaning, not exact keywords.
+- **Planned.**
 
 ### Module 4 – Intelligent clip proposal and synthesis
 
 **FR09 – Summarization and output configuration** (UC09; US15)
-- User sets target duration, thematic focus, audience and aspect ratio. **(not yet specified)**
+- User sets target duration, thematic focus, audience and aspect ratio.
+- **MVP:** duration range (5–180 s, 15–60 s by default), optional subject and audience (`docs/llm-contract.md` §6, §8.3). The format is stored, but both formats are always rendered.
 
 **FR10 – Automated clip generation focused on rigor** (UC10; US16, US17)
-- Clips prioritise rigor, coherence and completeness; engagement is secondary. Each proposal states why it was selected. **(not yet specified)**
+- Clips prioritise rigor, coherence and completeness; engagement is secondary. Each proposal states why it was selected.
+- **MVP:** candidates per topic with a rationale, rated on completeness, rigour, standalone and topic match, and the best 10 kept (`docs/llm-contract.md` §8.2, §10).
 
 **FR11 – Verifiable traceability and context-loss warnings** (UC11; US18, US19)
-- Every clip keeps a verifiable link to its exact source intervals; warnings when discontinuous edits or omitted speech may change the speaker's meaning. **(not yet specified)**
+- Every clip keeps a verifiable link to its exact source intervals; warnings when discontinuous edits or omitted speech may change the speaker's meaning.
+- **MVP:** exact source intervals from word times, context-loss warnings and playback of the intervals on the proposals page (`docs/llm-contract.md` §9).
 
 ### Module 5 – Workspace editing and human editorial control
 
 **FR12 – Hybrid timeline and synchronized transcript editing** (UC12, UC13; US20, US21)
-- Cut, trim, reorder and reject segments through the transcript or the timeline; preview. **(not yet specified)**
+- Cut, trim, reorder and reject segments through the transcript or the timeline; preview.
+- **MVP:** word and speaker-name corrections in the synchronised transcript. Clip editing by text and timeline is planned (T4.19).
 
 **FR13 – Visual confidence scoring** (UC11; US22)
-- Highlight low-confidence words, speaker attributions and summaries. **(not yet specified)**
+- Highlight low-confidence words, speaker attributions and summaries.
+- **MVP:** low-confidence words underlined in the transcript. Speakers and summaries are planned.
 
 **FR14 – Automated visual reframing** (UC14; US23)
-- 16:9 ↔ 9:16, keeping the active speaker or slide in frame. **(not yet specified)**
+- 16:9 ↔ 9:16, keeping the active speaker or slide in frame.
+- **MVP:** 16:9 and 9:16 by centre crop. Following the speaker or the slide is planned.
 
 **FR15 – Explicit human approval and hallucination prevention** (UC15; US24, US25)
-- No rendering/export without explicit approval; subtitles match speech verbatim; no fabricated quotes. **(not yet specified)**
+- No rendering/export without explicit approval; subtitles match speech verbatim; no fabricated quotes.
+- **MVP:** only approved clips are rendered or exported, subtitles are the transcript word for word, and quotes in titles and rationales are checked against the clip's words.
 
 ### Module 6 – Textual synthesis, overlays and rendering
 
 **FR16 – AI metadata generation with provenance tagging** (UC16; US26, US27)
-- Suggested title, description and tags per approved clip, clearly marked as AI-generated. **(not yet specified)**
+- Suggested title, description and tags per approved clip, clearly marked as AI-generated.
+- **MVP:** AI titles on every proposal and AI marking in each export's `metadata.json` (provider, model, prompt versions). Descriptions and tags are planned (T4.23).
 
 **FR17 – Rendering with effects and dynamic subtitles** (UC17; US28)
-- Cuts, reframing, styled synchronized subtitles and effects (speaker lower thirds, zoom cuts, progress bars, word highlighting). **(not yet specified)**
+- Cuts, reframing, styled synchronized subtitles and effects (speaker lower thirds, zoom cuts, progress bars, word highlighting).
+- **MVP:** exact cuts with 10 ms fades and subtitles burned in four styles (classic, bold, boxed, minimal). Effects are planned.
 
 ### Module 7 – Export and editorial accountability
 
 **FR18 – Audit logging and editorial decision tracking** (UC19, UC22; US30, US31)
-- Immutable chronological log of every AI recommendation and every manual change. **(not yet specified)**
+- Immutable chronological log of every AI recommendation and every manual change.
+- **MVP:** append-only audit log of AI and user actions, project history page and 12-month purge. The administrator view (US31) is planned.
 
 **FR19 – Export packaging and distribution** (UC18; US29)
-- Social-media presets, batch archive download, separate subtitle files, publishing metadata. **(not yet specified)**
+- Social-media presets, batch archive download, separate subtitle files, publishing metadata.
+- **MVP:** per approved clip, signed links to both MP4 files, the WebVTT and `metadata.json`, with the political advertising notice. Presets, batch download and publishing are planned.
 
 ### User stories without a functional requirement
 
