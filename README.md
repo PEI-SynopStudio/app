@@ -26,17 +26,30 @@ structure and commands).
    sh traefik/generate-dev-cert.sh
    ```
 
-3. Start everything:
+3. Start everything and, the first time, download the language model (about 5 GB, kept in the `ollama_models` volume):
 
    ```bash
    docker compose up --build
+   docker compose exec ollama ollama pull qwen3:8b
    ```
 
+   Without this model, clip generation fails with "model unavailable". On a laptop, use the smaller model instead:
+   `LLM_PROFILE=ollama-small` in `.env` and `docker compose exec ollama ollama pull qwen3:1.7b` (section "LLM (Ollama)").
    The first transcription downloads the speech models into the `speech_models` volume and takes longer.
 
-4. Open https://localhost, https://media.localhost and https://auth.localhost once each and accept the certificate
-   warning (Advanced → Continue). Without accepting `media.localhost`, videos do not play: the browser does not show the
+4. Open https://localhost, https://media.localhost, https://auth.localhost and https://localhost:8443 once each and
+   accept the certificate warning (Advanced → Continue). With the `.env` from `.env.example`, sign-in goes through
+   https://localhost:8443. Without accepting `media.localhost`, videos do not play: the browser does not show the
    warning inside a `<video>`.
+
+What to expect on a new machine:
+
+- Docker needs enough memory for the language model: give Docker Desktop at least 12 GB of RAM for `qwen3:8b`, or use
+  the smaller `qwen3:1.7b`. Everything runs on CPU, so a long video takes a while to transcribe and to turn into clips.
+- Speaker identification is off until it is configured (section "Transcription and speakers"). Without it, the
+  transcript has no speaker labels and everything else works.
+- The "Google" button on the sign-in page only works after the setup in "Sign-in with Google". Signing up with an
+  email and a password works without it.
 
 Delete everything:
 
