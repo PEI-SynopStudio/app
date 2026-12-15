@@ -6,7 +6,7 @@ This file provides guidance to Agents when working with code in this repository.
 
 SynopStudio turns long recordings (lectures, debates, conferences) into short, traceable
 social-media clips through an asynchronous AI pipeline with mandatory human review.
-Early stage: video ingestion (FR02) runs end to end on PostgreSQL, RabbitMQ and SeaweedFS; the frontend and the later pipeline stages are not built yet.
+MVP (Milestone 4): the whole path runs end to end on PostgreSQL, RabbitMQ and SeaweedFS, from ingestion and transcription with speaker diarization to AI clip proposals, human review, rendering with subtitles and export. The clip editor, context documents and the other later features are not built yet (`docs/requirements.md`).
 
 ## Project documentation
 
